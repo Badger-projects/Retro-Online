@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0.1
+
+- MTP server now exposes the `Nintendo` folder at the SD root, so screenshots and captures in `Nintendo/Album` can be copied over USB MTP.
+
 ## v1.0
 
 First public release of Retro Online.

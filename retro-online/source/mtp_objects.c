@@ -126,9 +126,9 @@ uint32_t objIntern(uint32_t parent, const char* name, bool isDir) {
 }
 
 bool objIsHidden(uint32_t parent, const char* name) {
-    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) return true;
-    // System data (saves, installed content): never exposed for deletion.
-    return parent == OBJ_ROOT && strcasecmp(name, "Nintendo") == 0;
+    (void)parent;
+    // Expose the full SD root, including Nintendo/Album (screenshots, captures).
+    return strcmp(name, ".") == 0 || strcmp(name, "..") == 0;
 }
 
 typedef struct { uint32_t* v; int n, cap; } Vec;

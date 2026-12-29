@@ -98,7 +98,7 @@ struct RewindSnapshot {
 };
 
 constexpr int kLogVisibleLines = 26;
-constexpr const char* kAppVersion = "1.0";
+constexpr const char* kAppVersion = "1.0.1";
 constexpr int kManualSlots = 4; // pause menu suspend points (the automatic one is extra)
 
 class App {

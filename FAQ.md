@@ -27,7 +27,7 @@ Filenames may include tags such as `(USA)` or `[T-En ...]`: Retro Online strips 
 Three options:
 
 1. **Card reader**: copy the folders straight to the SD root and put the card back in the console.
-2. **Retro Online MTP server**: on the console, Settings → System → enable **MTP server (USB)** and connect the USB cable to the PC. The console appears as *Nintendo Switch 2* or *Nintendo Switch*; copy files into `SD Card/roms/...` and eject the device before unplugging.
+2. **Retro Online MTP server**: on the console, Settings → System → enable **MTP server (USB)** and connect the USB cable to the PC. The console appears as *Nintendo Switch 2* or *Nintendo Switch*; copy files into `SD Card/roms/...` and eject the device before unplugging. The full SD root is visible, including `Nintendo/Album` for screenshots.
 3. **Retro Online FTP server**: in Settings → System enable **FTP server** and connect the PC to the same network. The address is shown on screen (`ftp://IP:5000`); use an FTP client (FileZilla, WinSCP or the `ftp` command) with no username or password.
 
 The library is scanned at startup. If you add ROMs while the app is open, close and reopen Retro Online, or enter and leave Settings while FTP/MTP are active. With an empty library, press `A` to rescan. No core restart or ROM conversion is needed.

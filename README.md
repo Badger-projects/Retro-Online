@@ -8,7 +8,7 @@
 | --- | --- |
 | ![GameCube-filtered library](docs/screenshots/biblioteca-gamecube.png) | ![Console dropdown](docs/screenshots/selector-consola.png) |
 
-Current version: **1.0**.
+Current version: **1.0.1**.
 
 ## Supported systems
 
@@ -85,7 +85,7 @@ The **Switch 1** build includes every system above except Nintendo 64. The **Swi
 
 ### Network and files
 - **Built-in FTP server** (Settings → System, port 5000): anonymous access to the SD root to copy ROMs, covers, saves or `config.ini` from a PC.
-- **Built-in USB MTP server** (Settings → System): the console appears on a PC as an MTP device with read/write SD access; it identifies as **Nintendo Switch 2** or **Nintendo Switch** depending on the build.
+- **Built-in USB MTP server** (Settings → System): the console appears on a PC as an MTP device with read/write access to the full SD root (including `Nintendo/Album` for screenshots); it identifies as **Nintendo Switch 2** or **Nintendo Switch** depending on the build.
 - **In-app update**: copy a new NRO as `retro-online.nro.new` and the app offers to install it and restart on next launch.
 
 ### GameCube with Dolphin NX
@@ -138,8 +138,8 @@ Up/down selects **Continue**, **Load suspend point**, **Create suspend point**, 
 ## Installation
 
 1. Download the package for your console from the releases page:
-   - `retro-online-v1.0-switch2.zip` → extract `switch/retro-online/retro-online.nro` to the SD root.
-   - `retro-online-v1.0-switch1.zip` → same destination on the Switch 1 SD card.
+   - `retro-online-v1.0.1-switch2.zip` → extract `switch/retro-online/retro-online.nro` to the SD root.
+   - `retro-online-v1.0.1-switch1.zip` → same destination on the Switch 1 SD card.
 2. Keep a single `retro-online.nro` inside `switch/retro-online/`.
 3. Copy your ROMs to `roms/<system>/` (see the system table and the [FAQ](FAQ.md)).
 4. For GameCube, install Dolphin NX in `switch/dolphin/` (`dolphin-nx2.nro` on Switch 2, `dolphin.nro` on Switch 1) and copy your discs to `roms/gc/`.

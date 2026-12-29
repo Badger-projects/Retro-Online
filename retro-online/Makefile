@@ -29,9 +29,9 @@ SOURCES     := source
 INCLUDES    := include third_party/gambatte/libgambatte/libretro-common/include
 ROMFS       := romfs
 
-APP_TITLE   := Retro Online 1.0 (Switch 1)
+APP_TITLE   := Retro Online 1.0.1 (Switch 1)
 APP_AUTHOR  := Retro Online
-APP_VERSION := 1.0
+APP_VERSION := 1.0.1
 ICON        := retro-online.jpg
 
 ARCH        := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
@@ -78,9 +78,9 @@ SOURCES     := source
 INCLUDES    := include third_party/gambatte/libgambatte/libretro-common/include
 ROMFS       := romfs
 
-APP_TITLE   := Retro Online 1.0
+APP_TITLE   := Retro Online 1.0.1
 APP_AUTHOR  := Retro Online
-APP_VERSION := 1.0
+APP_VERSION := 1.0.1
 ICON        := retro-online.jpg
 
 ARCH        := $(SWITCH2_CPU) -mtp=soft -fPIE
