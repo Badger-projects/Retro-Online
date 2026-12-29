@@ -1,0 +1,20 @@
+# Build outputs
+build/
+build-switch1/
+*.nro
+*.elf
+*.nacp
+*.map
+host/build/
+tools/__pycache__/
+tools/.thumb_cache/
+tools/covers_report.txt
+
+# Third-party cores: keep sources, ignore compiled libraries and build trees
+third_party/*/build/
+third_party/*/build-switch1/
+third_party/*/cmake-build/
+third_party/*/cmake-build-switch1/
+third_party/*/lib/
+third_party/*/builds/
+third_party/*/.git/

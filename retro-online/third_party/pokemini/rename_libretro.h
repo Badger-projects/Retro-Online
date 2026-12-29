@@ -1,0 +1,38 @@
+/* Renames the PokeMini libretro entry points (pmini_retro_*) and its option /
+ * log globals so the core can be linked alongside the other cores. */
+#ifndef POKEMINI_RENAME_LIBRETRO_H
+#define POKEMINI_RENAME_LIBRETRO_H
+
+#define retro_api_version pmini_retro_api_version
+#define retro_set_environment pmini_retro_set_environment
+#define retro_set_video_refresh pmini_retro_set_video_refresh
+#define retro_set_audio_sample pmini_retro_set_audio_sample
+#define retro_set_audio_sample_batch pmini_retro_set_audio_sample_batch
+#define retro_set_input_poll pmini_retro_set_input_poll
+#define retro_set_input_state pmini_retro_set_input_state
+#define retro_set_controller_port_device pmini_retro_set_controller_port_device
+#define retro_init pmini_retro_init
+#define retro_deinit pmini_retro_deinit
+#define retro_reset pmini_retro_reset
+#define retro_run pmini_retro_run
+#define retro_get_system_info pmini_retro_get_system_info
+#define retro_get_system_av_info pmini_retro_get_system_av_info
+#define retro_load_game pmini_retro_load_game
+#define retro_load_game_special pmini_retro_load_game_special
+#define retro_unload_game pmini_retro_unload_game
+#define retro_serialize_size pmini_retro_serialize_size
+#define retro_serialize pmini_retro_serialize
+#define retro_unserialize pmini_retro_unserialize
+#define retro_cheat_reset pmini_retro_cheat_reset
+#define retro_cheat_set pmini_retro_cheat_set
+#define retro_get_memory_data pmini_retro_get_memory_data
+#define retro_get_memory_size pmini_retro_get_memory_size
+#define retro_get_region pmini_retro_get_region
+
+#define log_cb pmini_log_cb
+#define libretro_set_core_options pmini_set_core_options
+#define option_defs_us pmini_option_defs_us
+#define option_defs_fr pmini_option_defs_fr
+#define option_defs_tr pmini_option_defs_tr
+
+#endif

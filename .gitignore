@@ -1,0 +1,34 @@
+# Build outputs
+retro-online/build/
+retro-online/build-switch1/
+retro-online/*.nro
+retro-online/*.elf
+retro-online/*.nacp
+retro-online/*.map
+retro-online/host/build/
+retro-online/tools/__pycache__/
+retro-online/tools/.thumb_cache/
+retro-online/tools/covers_report.txt
+
+# Third-party cores: keep sources, ignore compiled libraries and build trees
+retro-online/third_party/*/build/
+retro-online/third_party/*/build-switch1/
+retro-online/third_party/*/cmake-build/
+retro-online/third_party/*/cmake-build-switch1/
+retro-online/third_party/*/lib/
+retro-online/third_party/*/builds/
+retro-online/third_party/*/.git/
+
+# Release binaries (published as GitHub release assets)
+release/
+
+# Local working copies and staging
+/devkit/
+/references/
+/ldnprobe/
+/sd/
+
+# Logs and editor/OS files
+*.log
+Thumbs.db
+.DS_Store
