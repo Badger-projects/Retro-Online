@@ -1,18 +1,18 @@
-# Historial de versiones
+# Changelog
 
 ## v1.0
 
-Primera versión pública de Retro Online.
+First public release of Retro Online.
 
-### Sistemas
-- Game Boy y Game Boy Color (Gambatte), NES/Famicom (FCEUmm), SNES/Super Famicom (Snes9x), Game Boy Advance (mGBA), Mega Drive/Genesis, Master System y Game Gear (Genesis Plus GX), Virtual Boy (Beetle VB), Nintendo 64 (Mupen64Plus-Next + GLideN64, solo Switch 2), Sega Saturn (Yabause), Game & Watch (gw-libretro) y Pokémon Mini (PokeMini).
-- GameCube como lanzador de Dolphin NX desde la biblioteca.
+### Systems
+- Game Boy and Game Boy Color (Gambatte), NES/Famicom (FCEUmm), SNES/Super Famicom (Snes9x), Game Boy Advance (mGBA), Mega Drive/Genesis, Master System and Game Gear (Genesis Plus GX), Virtual Boy (Beetle VB), Nintendo 64 (Mupen64Plus-Next + GLideN64, Switch 2 only), Sega Saturn (Yabause), Game & Watch (gw-libretro) and Pokémon Mini (PokeMini).
+- GameCube as a Dolphin NX launcher from the library.
 
-### Funciones
-- Biblioteca de carátulas con filtros por consola, orden A-Z/Recientes, favoritos, puntos de suspensión y arrastre táctil.
-- Controles remapeables por consola con vista de diagrama o lista; dos mandos en NES, SNES, Mega Drive, Master System, Game Gear y N64.
-- Pausa con `ZL+ZR`, 4 ranuras de suspensión, reanudación automática, rebobinado con miniaturas y avance rápido.
-- Shaders de imagen, escalado configurable, paletas de Game Boy, estela LCD, volumen y perfiles de ajustes por consola.
-- Game Link de Game Boy/Color por red TCP y LDN local; Game Link de GBA por red; netplay de 2 jugadores en NES, SNES, Mega Drive, Master System, Game Gear y Saturn con retardo adaptativo.
-- Servidores FTP y MTP integrados, actualización del NRO desde la app, registro de diagnóstico y traducciones ES/EN ampliables.
-- Builds para Switch 2 (kaiHEN) y Switch 1 (Atmosphere/libnx, sin N64).
+### Features
+- Cover library with per-console filtering, A-Z/Recent sorting, favourites, suspend points and touch drag.
+- Remappable controls per console with diagram or list view; two controllers in NES, SNES, Mega Drive, Master System, Game Gear and N64.
+- `ZL+ZR` pause menu, 4 suspend slots, automatic resume, rewind with thumbnails and fast forward.
+- Image shaders, configurable scaling, Game Boy palettes, LCD ghosting, volume and per-console settings profiles.
+- Game Boy/Color Game Link over TCP and local LDN; GBA Game Link over network; 2-player netplay in NES, SNES, Mega Drive, Master System, Game Gear and Saturn with adaptive delay.
+- Built-in FTP and MTP servers, in-app NRO update, diagnostic log and extensible ES/EN translations.
+- Builds for Switch 2 (kaiHEN) and Switch 1 (Atmosphere/libnx, no N64).
