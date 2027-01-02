@@ -53,14 +53,13 @@ to the PC by hand or have Windows Explorer see the Switch as a drive.
 3. Pick the language with the **ES / EN** buttons in the top-right corner. The
    app starts in the system language and remembers your choice.
 4. **Account setup (first time only):** press **Set up Switch account**
-   (**Configurar cuenta Switch** in Spanish), enter your RetroAchievements
+   enter your RetroAchievements
    username and password (or paste an existing Connect API Token) and press
    **Send to the Switch**.
    - The password is only used to obtain the token and is **never stored**.
    - `ra_account.txt` is copied to the console.
    - If Retro Online is open, press once on the console **Settings →
-     RetroAchievements → Import from ra_account.txt** (Spanish: **Ajustes →
-     RetroAchievements → Importar desde ra_account.txt**).
+     RetroAchievements → Import from ra_account.txt**.
    - If Retro Online is closed (hbmenu MTP), ACH Sync also updates `config.ini`
      so the account is enabled automatically.
 5. **ROM source:** on Windows, **ROMs on the Switch (MTP)** is selected by
@@ -76,7 +75,7 @@ to the PC by hand or have Windows Explorer see the Switch as a drive.
      Virtual Boy, Nintendo 64 and Pokémon Mini. GameCube, Saturn and Game & Watch
      folders are ignored.
 6. With **Switch cache over MTP** selected (default), press **Prepare library
-   achievements** (**Preparar logros de la biblioteca** in Spanish). ACH Sync:
+   achievements**. ACH Sync:
    1. checks the Switch cache over MTP and downloads only missing or changed
       files;
    2. reads ROMs from the SD card over MTP (only new or changed files);
@@ -94,17 +93,17 @@ to the PC by hand or have Windows Explorer see the Switch as a drive.
 
 ## Daily use
 
-- **Sync unlocks** (**Sincronizar desbloqueos**): with Retro Online open and
+- **Sync unlocks**: with Retro Online open and
   the cable connected, press this button. ACH Sync checks the cache over MTP,
   uploads pending items from `pending.txt` and local unlocks, refreshes the
   session for affected games and copies the updated cache to the console.
   Cached games with no pending unlocks are **skipped automatically** without
   calling RetroAchievements; the log reports how many were skipped. If an
   achievement is already unlocked on the account, it is not uploaded again.
-- **Scan ROMs** (**Escanear ROMs**): only reads and hashes ROMs without
+- **Scan ROMs**: only reads and hashes ROMs without
   contacting RetroAchievements or modifying the cache. Useful to check that
   the console sees your ROMs.
-- **Stop** (**Detener**): cancels the current operation. If a download or
+- **Stop**: cancels the current operation. If a download or
   preparation is interrupted, repeating it resumes where it left off.
 
 ### Buttons and options

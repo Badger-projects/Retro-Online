@@ -9,7 +9,7 @@ synchronizer for Retro Online.
   MTP) and computes rcheevos-compatible hashes for Game Boy, Game Boy Color,
   NES/Famicom, SNES/Super Famicom, Game Boy Advance, Mega Drive/Genesis,
   Master System, Game Gear, Virtual Boy, Nintendo 64 and Pokémon Mini.
-- **ROMs en la Switch (MTP)** is the default ROM source on Windows: the helper
+- **ROMs on the Switch (MTP)** is the default ROM source on Windows: the helper
   mirrors only supported folders/files incrementally to a local temp folder
   for hashing, so no local ROM copy or manual SD access is required.
 - Spanish/English interface with in-app **ES / EN** language switch (auto
