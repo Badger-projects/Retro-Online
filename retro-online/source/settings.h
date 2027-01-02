@@ -115,6 +115,15 @@ struct Settings {
     // Local FTP server and USB MTP server, global (not per-console).
     bool ftp_enabled = false;
     bool mtp_enabled = false;
+    bool mtp_keep_awake = true; // disable console auto-sleep while MTP is connected
+    // RetroAchievements (global account, not per-console).
+    bool ra_enabled = false;
+    std::string ra_username;
+    std::string ra_token;
+    bool ra_hardcore = false;
+    bool ra_unofficial = false;
+    bool ra_screenshots = true; // capture a gallery screenshot when an achievement unlocks
+    std::string ra_host; // empty = official server; optional override for tests
 
     // Per-console settings. globalProfile holds "Todas"; each console
     // has its own profile once hasProfile[id] is true (written on first edit).

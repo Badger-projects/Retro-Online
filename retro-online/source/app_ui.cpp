@@ -44,11 +44,11 @@ const float kTile = 294.0f;
 const float kGridX = 104.0f;
 
 // Translation keys (see romfs/lang/strings.json).
-const char* kPauseMenuKeys[6] = {"pause.continue", "pause.load", "pause.create",
-                                 "pause.reset",    "pause.settings", "pause.exit"};
+const char* kPauseMenuKeys[7] = {"pause.continue", "pause.load", "pause.create", "pause.reset",
+                                 "pause.achv",     "pause.settings", "pause.exit"};
 
-const char* kTabDescKeys[7] = {"settings.desc.0", "settings.desc.1", "settings.desc.2", "settings.desc.3",
-                               "settings.desc.4", "settings.desc.5", "settings.desc.6"};
+const char* kTabDescKeys[8] = {"settings.desc.0", "settings.desc.1", "settings.desc.2", "settings.desc.3",
+                               "settings.desc.4", "settings.desc.5", "settings.desc.6", "settings.desc.7"};
 
 SDL_Color withAlpha(SDL_Color c, int a) { return rgba(c.r, c.g, c.b, a); }
 
@@ -578,8 +578,12 @@ void App::render() {
             renderLibrary();
             break;
         case Screen::Game:
-            renderGame(false);
-            if (rewindOverlayOpen_) renderRewindOverlay();
+            if (rewindOverlayOpen_) {
+                renderRewindPreview();
+                renderRewindOverlay();
+            } else {
+                renderGame(false);
+            }
             break;
         case Screen::Pause:
             renderPause();
@@ -591,13 +595,19 @@ void App::render() {
         case Screen::Logs:
             renderLogs();
             break;
+        case Screen::Achievements:
+            renderAchievements();
+            break;
         case Screen::Confirm:
             renderPause();
             gfx_.fillRectA(0, 0, Gfx::VW, Gfx::VH, C_BLACK, 110);
             renderConfirm();
             break;
     }
-    if (screen_ != Screen::Splash) renderToast();
+    if (screen_ != Screen::Splash) {
+        renderToast();
+        renderUnlockNotice();
+    }
 }
 
 // ============================================================================
@@ -1130,6 +1140,42 @@ void App::renderGame(bool dim) {
     if (dim) gfx_.fillRectA(0, 0, Gfx::VW, Gfx::VH, C_BLACK, 198);
 }
 
+// Full-screen preview of the snapshot currently selected in the rewind
+// timeline, so the screen shows exactly the position that will be restored.
+void App::renderRewindPreview() {
+    gfx_.fillRect(0, 0, Gfx::VW, Gfx::VH, rgba(36, 36, 41));
+    drawPatternDots(gfx_, 0, 0, Gfx::VW, Gfx::VH, 8);
+    const int n = static_cast<int>(rewindSnaps_.size());
+    if (n <= 0) return;
+    const int idx = std::max(0, std::min(rewindIndex_, n - 1));
+    const RewindSnapshot& s = rewindSnaps_[idx];
+    if (s.preview.empty() || s.previewW <= 0 || s.previewH <= 0) return;
+    if (rewindPreviewSel_ != idx || !rewindPreviewTex_) {
+        clearRewindPreviewTexture();
+        rewindPreviewTex_ = SDL_CreateTexture(ren_, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, s.previewW,
+                                              s.previewH);
+        if (!rewindPreviewTex_) return;
+        SDL_SetTextureBlendMode(rewindPreviewTex_, SDL_BLENDMODE_NONE);
+        if (SDL_UpdateTexture(rewindPreviewTex_, nullptr, s.preview.data(), s.previewW * 4) != 0) {
+            clearRewindPreviewTexture();
+            return;
+        }
+        rewindPreviewSel_ = idx;
+    }
+    const float fw = static_cast<float>(s.previewW), fh = static_cast<float>(s.previewH);
+    float dar = fw / fh;
+    if (core_.isNes()) dar = fw * (8.0f / 7.0f) / fh;
+    else if (core_.isSnes()) dar = 4.0f / 3.0f;
+    float wv = Gfx::VW, hv = wv / dar;
+    if (hv > Gfx::VH) {
+        hv = Gfx::VH;
+        wv = hv * dar;
+    }
+    const float x = (Gfx::VW - wv) * 0.5f, y = (Gfx::VH - hv) * 0.5f;
+    gfx_.fillRectA(x - 3, y - 3, wv + 6, hv + 6, C_BLACK, 120);
+    gfx_.drawTextureOpaque(rewindPreviewTex_, x, y, wv, hv, false);
+}
+
 // NSO-style rewind timeline: bottom panel with the periodic snapshots
 // (thumbnail + age). The selected card (rewindIndex_) has a white frame.
 void App::renderRewindOverlay() {
@@ -1262,7 +1308,7 @@ void App::renderPause() {
         if (pauseIndex_ == 0) hints[nh++] = {"A", i18n::tr("pause.hint.continue")};
         else if (slotsMode) hints[nh++] = {"A", i18n::tr("pause.hint.choose_slot")};
         else if (pauseIndex_ == 3) hints[nh++] = {"A", i18n::tr("pause.hint.reset")};
-        else if (pauseIndex_ == 5) hints[nh++] = {"A", i18n::tr("pause.hint.exit")};
+        else if (pauseIndex_ == 6) hints[nh++] = {"A", i18n::tr("pause.hint.exit")};
         else hints[nh++] = {"A", i18n::tr("pause.hint.open")};
     } else {
         hints[nh++] = {"B", i18n::tr("pause.hint.back")};
@@ -1809,14 +1855,14 @@ void App::renderSettings() {
         gfx_.text(FONT_BODY_BOLD, 21, prof, pad + 48.0f, py + 33.0f, C_RED);
     }
 
-    const float navStart = 216.0f, navH = 56.0f;
+    const float navStart = 208.0f, navH = 50.0f;
     for (int i = 0; i < kSettingsTabs; ++i) {
         const float y = navStart + i * navH;
         const bool sel = i == settingsTab_;
-        if (sel) gfx_.roundRect(24.0f, y, lw - 48.0f, 52.0f, kRadiusRow, C_WHITE);
+        if (sel) gfx_.roundRect(24.0f, y, lw - 48.0f, 46.0f, kRadiusRow, C_WHITE);
         const SDL_Color fg = sel ? C_RED : C_WHITE;
-        gfx_.roundRect(pad, y + 22.0f, 8.0f, 8.0f, 2.0f, fg);
-        gfx_.text(sel ? FONT_BODY_BOLD : FONT_BODY, 24, settingsTabName(i), pad + 24.0f, y + 11.0f, fg);
+        gfx_.roundRect(pad, y + 19.0f, 8.0f, 8.0f, 2.0f, fg);
+        gfx_.text(sel ? FONT_BODY_BOLD : FONT_BODY, 23, settingsTabName(i), pad + 24.0f, y + 8.0f, fg);
     }
     // Live status of the file servers at the bottom of the panel (real state:
     // only the ones that are running are listed, bottom-aligned at y=668).
@@ -1852,7 +1898,7 @@ void App::renderSettings() {
 
     const int tab = settingsTab_;
     gfx_.text(FONT_BODY_BOLD, 30, settingsTabName(tab), rx, 32.0f, C_WHITE);
-    const char* desc = i18n::tr(kTabDescKeys[tab < 7 ? tab : 0]);
+    const char* desc = i18n::tr(kTabDescKeys[tab < 8 ? tab : 0]);
     const float descW = (tab == 3) ? (rw - 184.0f - 16.0f) : rw;  // keep clear of the view tabs
     gfx_.textWrapped(FONT_BODY, 17, desc, rx, 78.0f, descW, C_MUTED, 1.3f, 2);
     if (tab == 3) renderControlsTabs();
@@ -1873,11 +1919,21 @@ void App::renderSettings() {
             // Enlace: rows 6 (local IP) and 7 (local wireless state) are read-only info;
             // the 4 server IP octets (rows 2..5) are only selectable in LAN/internet modes.
             const bool linkInfo = tab == 6 && (i >= 6 || (i >= 2 && i <= 5 && settings_.link_mode >= 3));
-            const bool selectorRow = !((tab == 5 && i >= 4) || linkInfo);
-            const bool infoRow = (tab == 5 && i >= 6) || linkInfo;
+            const bool raSelector = tab == 7 && (i == 0 || i == 3 || i == 4);
+            const bool raInfo = tab == 7 && (i == 5 || i == 6);
+            const bool selectorRow = tab == 7 ? raSelector : !((tab == 5 && i >= 4) || linkInfo);
+            const bool infoRow = tab == 7 ? raInfo : ((tab == 5 && i >= 6) || linkInfo);
             const bool actionRow = !selectorRow && !infoRow;
             std::string label = settingsItemLabel(tab, i);
             std::string value = settingsItemValue(tab, i);
+            if (tab == 7 && actionRow && (i == 1 || i == 2)) {
+                // Leave room for the action value on the right; long usernames are clipped.
+                const float maxW = rw - 320.0f;
+                if (gfx_.textWidth(FONT_BODY_BOLD, 22, value) > maxW)
+                    value = gfx_.ellipsize(FONT_BODY_BOLD, 22, value, maxW);
+            } else if (infoRow && tab == 7) {
+                value = gfx_.ellipsize(FONT_BODY, 20, value, rw - 300.0f);
+            }
             if (capturingRow) value = i18n::tr("remap.value");
 
             const float midY = iy + boxH * 0.5f;
@@ -1937,8 +1993,17 @@ void App::renderSettings() {
             renderNsHintRight(hx, hy, "A", i18n::tr("settings.hint.delete"));
         } else if ((tab == 5 && settingsIndex_ >= 6) ||
                    (tab == 6 && (settingsIndex_ >= 6 ||
-                                 (settingsIndex_ >= 2 && settingsIndex_ <= 5 && settings_.link_mode >= 3)))) {
+                                 (settingsIndex_ >= 2 && settingsIndex_ <= 5 && settings_.link_mode >= 3))) ||
+                   (tab == 7 && (settingsIndex_ == 5 || settingsIndex_ == 6))) {
             // Read-only rows: only B is available.
+        } else if (tab == 7 && (settingsIndex_ == 1 || settingsIndex_ == 2)) {
+            renderNsHintRight(hx, hy, "A", i18n::tr("settings.hint.edit"));
+        } else if (tab == 7 && settingsIndex_ == 7) {
+            renderNsHintRight(hx, hy, "A", i18n::tr("settings.hint.open"));
+        } else if (tab == 7 && settingsIndex_ == 8) {
+            renderNsHintRight(hx, hy, "A", i18n::tr("ra.hint.reconnect"));
+        } else if (tab == 7 && settingsIndex_ == 9) {
+            renderNsHintRight(hx, hy, "A", i18n::tr("ra.hint.import"));
         } else {
             renderNsHintRight(hx, hy, "A", i18n::tr("settings.hint.change"));
         }
@@ -2027,6 +2092,126 @@ void App::renderLogs() {
 }
 
 // ============================================================================
+// RetroAchievements list
+// ============================================================================
+
+void App::renderAchievements() {
+    gfx_.fillRect(0, 0, Gfx::VW, Gfx::VH, rgba(18, 18, 22));
+    const float lw = 420.0f;
+    gfx_.fillRect(0, 0, lw, Gfx::VH, C_RED);
+    gfx_.circle(74, 648, 150, rgba(190, 0, 14));
+    drawBadge(52, 54, 26.0f);
+    gfx_.text(FONT_BODY_BOLD, 25, "Retro Online", 90, 26, C_WHITE);
+    gfx_.text(FONT_BODY, 17, i18n::trf("settings.header", kAppVersion), 91, 61, rgba(255, 255, 255, 220));
+
+    gfx_.text(FONT_BODY_BOLD, 40, i18n::tr("ra.screen.title"), 38, 128, C_WHITE);
+    gfx_.fillRect(40, 188, 56, 4, C_WHITE);
+
+    const std::string title = achievementTitle_.empty() ? std::string(i18n::tr("ra.screen.no_game"))
+                                                         : achievementTitle_;
+    gfx_.textWrapped(FONT_BODY_BOLD, 25, title, 40, 214, 334.0f, C_WHITE, 1.25f, 3);
+    gfx_.textWrapped(FONT_BODY, 19, achievementSummary_, 40, 330, 334.0f, rgba(255, 255, 255, 232), 1.3f, 3);
+
+    {
+        const char* modeKey = ra_.hardcoreActive() ? "ra.screen.hardcore" : "ra.screen.softcore";
+        const float tw = gfx_.textWidth(FONT_BODY_BOLD, 16, i18n::tr(modeKey)) + 26.0f;
+        gfx_.roundRect(40, 416, tw, 34, kRadiusRow, rgba(0, 0, 0, 70));
+        gfx_.text(FONT_BODY_BOLD, 16, i18n::tr(modeKey), 53, 423, C_WHITE);
+    }
+
+    const std::string st = ra_.statusText();
+    gfx_.textWrapped(FONT_BODY, 17, gfx_.ellipsize(FONT_BODY, 17, st, 330.0f), 40, 478, 334.0f,
+                     rgba(255, 255, 255, 224), 1.3f, 2);
+    gfx_.textWrapped(FONT_BODY, 17, i18n::tr("ra.screen.help"), 40, 560, 330.0f, rgba(255, 255, 255, 210), 1.35f, 5);
+
+    // Right panel
+    const float rx = 452.0f, rw = 800.0f;
+    for (int i = 0; i < 6; ++i) {
+        gfx_.fillRectA(lw + i * 2.0f, 0, 2.0f, Gfx::VH, C_BLACK, 40 - i * 6);
+    }
+    const int n = static_cast<int>(achievementList_.size());
+    std::string count = i18n::trf("ra.screen.count", n);
+    gfx_.text(FONT_BODY_BOLD, 25, i18n::tr("ra.screen.list_title"), rx, 24, C_WHITE);
+    gfx_.text(FONT_BODY_BOLD, 17, count, Gfx::VW - 34.0f, 31, C_MUTED, 2);
+    gfx_.fillRect(rx, 68, rw, 2, rgba(255, 255, 255, 34));
+
+    if (n == 0) {
+        const char* emptyKey = "ra.empty.none";
+        if (!ra_.enabled()) emptyKey = "ra.empty.off";
+        else if (!current_) emptyKey = "ra.empty.no_game";
+        else if (ra_.gameLoadPending() || ra_.loginPending()) emptyKey = "ra.empty.loading";
+        else if (!ra_.gameLoaded()) emptyKey = "ra.empty.no_game";
+        gfx_.textWrapped(FONT_BODY_BOLD, 24, i18n::tr(emptyKey), rx + 20.0f, 190.0f, rw - 40.0f, C_WHITE, 1.3f, 3);
+        gfx_.textWrapped(FONT_BODY, 18, achievementSummary_, rx + 20.0f, 286.0f, rw - 40.0f, C_MUTED, 1.35f, 4);
+    } else {
+        const float y0 = 90.0f, rowH = 68.0f, boxH = rowH - 6.0f;
+        const int visible = 8;
+        const int first = std::max(0, std::min(achievementTop_, std::max(0, n - visible)));
+        for (int row = 0; row < visible; ++row) {
+            const int idx = first + row;
+            if (idx >= n) break;
+            const RaAchievementView& a = achievementList_[idx];
+            const bool sel = idx == achievementSel_;
+            const float y = y0 + row * rowH;
+            const SDL_Color rowBg = sel ? C_ROW_SEL : C_ROW;
+            if (sel) gfx_.roundRect(rx - 3.0f, y - 3.0f, rw + 6.0f, boxH + 6.0f, kRadiusRow + 3.0f, rgba(255, 255, 255, 44));
+            gfx_.roundRect(rx, y, rw, boxH, kRadiusRow, rowBg);
+
+            // State indicator: filled red dot when unlocked, ring when locked.
+            const float ix = rx + 28.0f, iy = y + boxH * 0.5f;
+            const SDL_Color ring = a.unsupported ? C_DIM : (a.unlocked ? C_RED : (sel ? C_INK_SOFT : C_MUTED));
+            gfx_.circle(ix, iy, 11.0f, ring);
+            if (a.unlocked) {
+                gfx_.circle(ix, iy, 4.5f, C_WHITE);
+            } else {
+                gfx_.circle(ix, iy, 7.5f, sel ? rgba(243, 244, 248) : rgba(36, 36, 44));
+            }
+
+            const SDL_Color titleColor = a.unsupported ? (sel ? C_INK_SOFT : C_DIM) : (sel ? C_INK : C_WHITE);
+            std::string rowTitle = a.title;
+            if (a.unofficial) rowTitle = "[" + std::string(i18n::tr("ra.badge.unofficial")) + "] " + rowTitle;
+            const float txtW = rw - 60.0f - 150.0f;
+            const std::string shownTitle = gfx_.ellipsize(FONT_BODY_BOLD, 20, rowTitle, txtW);
+            gfx_.text(FONT_BODY_BOLD, 20, shownTitle, rx + 54.0f, y + 9.0f, titleColor);
+
+            std::string right = std::to_string(a.points) + " pts";
+            gfx_.text(FONT_BODY_BOLD, 16, right, rx + rw - 18.0f, y + 12.0f, sel ? C_RED : C_MUTED, 2);
+
+            std::string sub = a.description;
+            if (a.unlocked) {
+                const std::string unlockedTxt = i18n::tr("ra.state.unlocked");
+                sub = sub.empty() ? unlockedTxt : (unlockedTxt + " · " + sub);
+            } else if (a.unsupported) {
+                sub = i18n::tr("ra.state.unsupported");
+            } else if (!a.progress.empty()) {
+                sub = i18n::trf("ra.state.progress", a.progress.c_str()) + (sub.empty() ? "" : " · " + sub);
+            } else if (sub.empty()) {
+                sub = i18n::tr("ra.state.locked");
+            }
+            const std::string shownSub = gfx_.ellipsize(FONT_BODY, 15, sub, rw - 54.0f - 22.0f);
+            gfx_.text(FONT_BODY, 15, shownSub, rx + 54.0f, y + 37.0f, sel ? C_INK_SOFT : C_MUTED);
+        }
+
+        if (n > visible) {
+            const float trackX = Gfx::VW - 22.0f, trackY = y0, trackH = visible * rowH - 6.0f;
+            gfx_.roundRect(trackX, trackY, 5.0f, trackH, 2.5f, rgba(255, 255, 255, 26));
+            const float thumbH = std::max(34.0f, trackH * visible / n);
+            const float maxTop = static_cast<float>(std::max(1, n - visible));
+            const float thumbY = trackY + (trackH - thumbH) * (static_cast<float>(first) / maxTop);
+            gfx_.roundRect(trackX, thumbY, 5.0f, thumbH, 2.5f, C_WHITE);
+        }
+    }
+
+    float hx = Gfx::VW - 30.0f;
+    hx = renderNsHintRight(hx, 674, "B", i18n::tr("common.back"));
+    if (n > 0) {
+        hx = renderNsHintRight(hx, 674, "Y", i18n::tr("ra.reset_local"));
+        hx = renderNsHintRight(hx, 674, "L/R", i18n::tr("common.page"));
+        renderNsHintRight(hx, 674, i18n::tr("hints.dpad"), i18n::tr("common.move"));
+    }
+}
+
+// ============================================================================
 // Confirm / toast
 // ============================================================================
 
@@ -2060,4 +2245,121 @@ void App::renderToast() {
     float x = cx - w * 0.5f;
     gfx_.roundRect(x, y, w, h, kRadiusRow, rgba(14, 14, 18, alpha * 235 / 255));
     gfx_.text(FONT_BODY_BOLD, 20, toast_, cx, y + 9.5f, withAlpha(C_WHITE, alpha), 1);
+}
+
+// Splits an achievement title into at most two lines, word-wrapping at maxW
+// and ellipsizing only the second line when even two lines are not enough.
+static void wrapUnlockTitle(Gfx& g, const std::string& text, float maxW, std::string& line1,
+                            std::string& line2) {
+    line1.clear();
+    line2.clear();
+    if (g.textWidth(FONT_BODY_BOLD, 18, text) <= maxW) {
+        line1 = text;
+        return;
+    }
+    std::vector<std::string> words;
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && text[i] == ' ') ++i;
+        const size_t j = i;
+        while (i < text.size() && text[i] != ' ') ++i;
+        if (i > j) words.push_back(text.substr(j, i - j));
+    }
+    if (words.empty()) {
+        line1 = g.ellipsize(FONT_BODY_BOLD, 18, text, maxW);
+        return;
+    }
+    std::string current;
+    size_t split = 0;
+    for (size_t k = 0; k < words.size(); ++k) {
+        const std::string candidate = current.empty() ? words[k] : current + " " + words[k];
+        if (g.textWidth(FONT_BODY_BOLD, 18, candidate) <= maxW) {
+            current = candidate;
+            split = k + 1;
+        } else {
+            break;
+        }
+    }
+    if (split == 0) {
+        line1 = g.ellipsize(FONT_BODY_BOLD, 18, text, maxW);
+        return;
+    }
+    line1 = current;
+    if (split >= words.size()) return;
+    std::string rest;
+    for (size_t k = split; k < words.size(); ++k) {
+        if (!rest.empty()) rest += ' ';
+        rest += words[k];
+    }
+    line2 = g.ellipsize(FONT_BODY_BOLD, 18, rest, maxW);
+}
+
+// Minimal square achievement card in the top-right corner (Steam/PC style).
+void App::renderUnlockNotice() {
+    const uint64_t now = fsx::monotonic_ms();
+    if (raUnlock_.title.empty() || raUnlockUntil_ == 0 || now >= raUnlockUntil_) return;
+
+    const uint64_t remaining = raUnlockUntil_ - now;
+    const uint64_t elapsed = now > raUnlockStart_ ? now - raUnlockStart_ : 0;
+    int alpha = 255;
+    if (elapsed < 180) alpha = static_cast<int>(255 * elapsed / 180);
+    if (remaining < 420) {
+        const int out = static_cast<int>(255 * remaining / 420);
+        if (out < alpha) alpha = out;
+    }
+    if (alpha <= 0) return;
+
+    // Short slide-in from the right edge.
+    float t = elapsed >= 240 ? 1.0f : static_cast<float>(elapsed) / 240.0f;
+    t = 1.0f - (1.0f - t) * (1.0f - t) * (1.0f - t);
+    const float slide = (1.0f - t) * 28.0f;
+
+    const float w = 440.0f;
+    std::string title1, title2;
+    wrapUnlockTitle(gfx_, raUnlock_.title, w - 68.0f - 16.0f, title1, title2);
+    const bool twoLines = !title2.empty();
+    const float h = twoLines ? 92.0f : 72.0f;
+    const float x = Gfx::VW - 24.0f - w + slide;
+    const float y = 20.0f;
+
+    // Subtle square shadow + dark panel with a 1px border.
+    gfx_.fillRect(x + 3.0f, y + 3.0f, w, h, rgba(0, 0, 0, alpha * 70 / 255));
+    gfx_.fillRect(x, y, w, h, rgba(15, 18, 24, alpha * 246 / 255));
+    gfx_.outlineRect(x, y, w, h, 1.0f, rgba(255, 255, 255, alpha * 34 / 255));
+
+    const SDL_Color accent = rgba(88, 166, 255);
+    const SDL_Color muted = rgba(174, 184, 198);
+
+    // Square icon tile: captured game thumbnail when available, otherwise the
+    // RetroAchievements star. A small star badge stays as a detail on captures.
+    const float tile = 38.0f;
+    const float tx = x + 16.0f;
+    const float ty = y + (h - tile) * 0.5f;
+    if (raThumbTex_) {
+        gfx_.drawTexture(raThumbTex_, tx, ty, tile, tile, alpha, false);
+        gfx_.outlineRect(tx, ty, tile, tile, 1.0f, rgba(255, 255, 255, alpha * 90 / 255));
+        const float badge = 15.0f;
+        const float bx = tx + tile - badge, by = ty + tile - badge;
+        gfx_.fillRect(bx, by, badge, badge, rgba(12, 15, 20, alpha * 225 / 255));
+        drawStar(gfx_, bx + badge * 0.5f, by + badge * 0.5f, 4.7f, withAlpha(C_WHITE, alpha));
+    } else {
+        gfx_.fillRect(tx, ty, tile, tile, rgba(38, 92, 170, alpha));
+        gfx_.outlineRect(tx, ty, tile, tile, 1.0f, rgba(130, 185, 255, alpha * 90 / 255));
+        drawStar(gfx_, tx + tile * 0.5f, ty + tile * 0.5f, 9.0f, withAlpha(C_WHITE, alpha));
+    }
+
+    const char* labelKey = raUnlock_.gameCompleted ? "ra.toast.completed_label" : "ra.toast.unlocked_label";
+    gfx_.text(FONT_BODY_BOLD, 12, i18n::tr(labelKey), x + 68.0f, y + 13.0f, withAlpha(accent, alpha));
+
+    if (!raUnlock_.gameCompleted && raUnlock_.points > 0) {
+        const std::string pts = i18n::trf("ra.toast.points", raUnlock_.points);
+        const float pw = gfx_.textWidth(FONT_BODY_BOLD, 12, pts);
+        gfx_.text(FONT_BODY_BOLD, 12, pts, x + w - 16.0f - pw, y + 13.0f, withAlpha(muted, alpha));
+    }
+
+    gfx_.text(FONT_BODY_BOLD, 18, title1, x + 68.0f, y + 31.0f, withAlpha(C_WHITE, alpha));
+    if (!title2.empty()) {
+        gfx_.text(FONT_BODY_BOLD, 18, title2, x + 68.0f, y + 51.0f, withAlpha(C_WHITE, alpha));
+    }
+    (void)twoLines;
 }

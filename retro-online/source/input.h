@@ -1,7 +1,7 @@
 // Controller input abstraction (SDL GameController).
-// Supports up to kMaxPads controllers: pad 0 drives the UI and player 1, pad 1
-// feeds player 2 in NES games. The keyboard is a fallback for pad 0 (also used
-// by the desktop host tests).
+// Supports up to kMaxPads controllers: pad 0 drives the UI and player 1, pads
+// 1..3 feed players 2..4. The keyboard is a fallback for pad 0 (also used by
+// the desktop host tests).
 #pragma once
 
 #include <SDL.h>
@@ -32,7 +32,7 @@ enum UiButton {
 
 class Input {
 public:
-    static const int kMaxPads = 2;
+    static const int kMaxPads = 4;
 
     void init();
     void shutdown();

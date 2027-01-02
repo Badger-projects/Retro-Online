@@ -540,6 +540,15 @@ void settings_load(Settings& s, const std::string& path) {
             if (key == "enabled") s.ftp_enabled = iv != 0;
         } else if (section == "mtp") {
             if (key == "enabled") s.mtp_enabled = iv != 0;
+            else if (key == "keep_awake") s.mtp_keep_awake = iv != 0;
+        } else if (section == "retroachievements") {
+            if (key == "enabled") s.ra_enabled = iv != 0;
+            else if (key == "username") s.ra_username = val;
+            else if (key == "token") s.ra_token = val;
+            else if (key == "hardcore") s.ra_hardcore = iv != 0;
+            else if (key == "unofficial") s.ra_unofficial = iv != 0;
+            else if (key == "screenshots") s.ra_screenshots = iv != 0;
+            else if (key == "host") s.ra_host = val;
         }
     }
     fclose(f);
@@ -607,6 +616,15 @@ void settings_save(const Settings& s, const std::string& path) {
     o << "enabled=" << (s.ftp_enabled ? 1 : 0) << "\n";
     o << "[mtp]\n";
     o << "enabled=" << (s.mtp_enabled ? 1 : 0) << "\n";
+    o << "keep_awake=" << (s.mtp_keep_awake ? 1 : 0) << "\n";
+    o << "[retroachievements]\n";
+    o << "enabled=" << (s.ra_enabled ? 1 : 0) << "\n";
+    o << "username=" << s.ra_username << "\n";
+    o << "token=" << s.ra_token << "\n";
+    o << "hardcore=" << (s.ra_hardcore ? 1 : 0) << "\n";
+    o << "unofficial=" << (s.ra_unofficial ? 1 : 0) << "\n";
+    o << "screenshots=" << (s.ra_screenshots ? 1 : 0) << "\n";
+    if (!s.ra_host.empty()) o << "host=" << s.ra_host << "\n";
     // Per-console profiles (only those customised at least once).
     for (int id = 1; id < CON_COUNT; ++id) {
         if (!s.hasProfile[id]) continue;

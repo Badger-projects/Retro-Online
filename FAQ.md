@@ -14,7 +14,7 @@ Each system has its own folder under `roms/` at the root of the SD card (`sdmc:/
 | Master System | `roms/sms`, `roms/mastersystem` | `.sms` | |
 | Game Gear | `roms/gg`, `roms/gamegear` | `.gg` | |
 | Virtual Boy | `roms/vb`, `roms/virtualboy` | `.vb`, `.vboy` | |
-| Nintendo 64 | `roms/n64` | `.n64`, `.z64`, `.v64` | Switch 2 build only; big-endian, byte-swapped and word-swapped formats |
+| Nintendo 64 | `roms/n64` | `.n64`, `.z64`, `.v64` | Big-endian, byte-swapped and word-swapped formats; up to 4 players |
 | Saturn | `roms/saturn`, `roms/segasaturn` | `.chd`, `.cue`, `.iso`, `.mds`, `.ccd`, `.m3u` | A `.cue` needs its `.bin` files in the same folder |
 | Game & Watch | `roms/gw`, `roms/gameandwatch` | `.mgw` | |
 | Pokémon Mini | `roms/pokemini`, `roms/min` | `.min` | |
@@ -27,7 +27,7 @@ Filenames may include tags such as `(USA)` or `[T-En ...]`: Retro Online strips 
 Three options:
 
 1. **Card reader**: copy the folders straight to the SD root and put the card back in the console.
-2. **Retro Online MTP server**: on the console, Settings → System → enable **MTP server (USB)** and connect the USB cable to the PC. The console appears as *Nintendo Switch 2* or *Nintendo Switch*; copy files into `SD Card/roms/...` and eject the device before unplugging. The full SD root is visible, including `Nintendo/Album` for screenshots.
+2. **Retro Online MTP server**: on the console, Settings → System → enable **MTP server (USB)** and connect the USB cable to the PC. The console appears as *Nintendo Switch 2* or *Nintendo Switch*; copy files into `SD Card/roms/...` and eject the device before unplugging. The full SD root is visible, including `Nintendo/Album` for screenshots. While MTP is connected, automatic sleep is disabled by default (**Settings → System → Evitar suspensión con MTP**, yes); it is restored when you unplug the cable, disable the option or exit the app.
 3. **Retro Online FTP server**: in Settings → System enable **FTP server** and connect the PC to the same network. The address is shown on screen (`ftp://IP:5000`); use an FTP client (FileZilla, WinSCP or the `ftp` command) with no username or password.
 
 The library is scanned at startup. If you add ROMs while the app is open, close and reopen Retro Online, or enter and leave Settings while FTP/MTP are active. With an empty library, press `A` to rescan. No core restart or ROM conversion is needed.
@@ -108,9 +108,61 @@ In Settings → Connection choose **Server** or **Client** and enter the server 
 
 Tips: use a stable local network (router or hotspot); the initial delay is 1 frame and only grows if the network needs it. For single-player use, set **Connection mode = Off** before launching one of these systems, or the app will wait for the other player. Netplay is not available for GB/GBC/GBA/Virtual Boy/N64/Game & Watch/Pokémon Mini/GameCube.
 
-## How do I connect two controllers?
+## How do I connect two, three or four controllers?
 
-Pair both controllers in the Switch controller menu before opening Retro Online. The first controller detected by the app is controller 1 (UI and player 1) and the second is controller 2 (player 2). Controller 2 is used in NES, SNES, Mega Drive, Master System, Game Gear and N64; on Game Boy/Color multiplayer works through Game Link. For GameCube, configure controllers inside Dolphin NX.
+Pair the controllers in the Switch controller menu before opening Retro Online. The first controller detected by the app is controller 1 (UI and player 1), the next ones are players 2-4. They are detected automatically even if connected while the app is open.
+
+Four-player games work with 3-4 pads connected:
+- **N64**: all four controller ports are enabled natively.
+- **NES**: Four Score is enabled automatically for players 1-4.
+- **SNES**: Multitap is enabled on port 1 (players 1-4); port 2 mirrors player 2 for standard two-player games.
+- **Mega Drive**: Teamplayer is enabled automatically when 3-4 pads are connected (use it for Teamplayer-compatible games; 4-Way Play-only titles are not selected automatically yet).
+- **Master System**: Master Tap is enabled automatically when 3-4 pads are connected.
+
+Game Gear and Virtual Boy are single-player local. On Game Boy/Color multiplayer works through Game Link. For GameCube, configure controllers inside Dolphin NX.
+
+## How do I use RetroAchievements?
+
+1. RetroAchievements' Connect API (used by rcheevos and Retro Online) needs the **Connect API token** returned by a login with username and password, not the Web API key shown on the account settings page. The easiest way is the separate **ACH Sync** companion app (its own release): in the GUI choose your `ra_cache` folder and press **Cuenta RA...**, or from the repo root run
+   ```text
+   python ach-sync\ach_sync.py login --dir "E:\ruta\ra_cache"
+   ```
+   It asks for your RetroAchievements username and password (the password is hidden and never stored), logs in once and writes `ra_account.txt` next to `ra_cache`. (`login` also accepts `--username` and `--out RUTA`.) You can also reuse a Connect API token saved by another rcheevos frontend, or place a `ra_account.txt` with:
+   ```text
+   usuario=YourUsername
+   token=YourConnectApiToken
+   ```
+2. Copy `ra_account.txt` to `sdmc:/switch/retro-online/ra_account.txt` or the SD root as `sdmc:/ra_account.txt` (via MTP, FTP or card reader). Start Retro Online (or press **Settings → RetroAchievements → Import from ra_account.txt**); it fills the username/token and enables RetroAchievements automatically. `ra_token.txt` with a single token line also works when the username is already set.
+   You can still type them in **Settings → RetroAchievements** with the on-screen keyboard or edit `config.ini` under `[retroachievements]`.
+3. Start a supported game. The **Status** row shows **Connected: your name** and **Game progress** shows unlocked/total achievements. Press `ZL+ZR` and choose **Achievements** to see the full list, or open it from Settings → RetroAchievements → **View achievements**.
+
+Supported systems: Game Boy/Color, NES/Famicom, SNES/Super Famicom, Game Boy Advance, Mega Drive/Genesis, Master System, Game Gear, Virtual Boy, Nintendo 64 and Pokémon Mini. Sega Saturn, Game & Watch and GameCube (Dolphin NX) are not identified yet. Identified games are matched by the ROM hash and core memory map; ROM hacks or modified dumps may not match.
+
+**Hardcore mode** (Settings → RetroAchievements → **Hardcore mode**) disables suspend points, rewind and automatic resume while active; enabling it during a game resets the system, and unlocks are sent as hardcore. Softcore unlocks remain tracked separately. **Unofficial achievements** toggles unofficial achievements.
+
+**Why does "Warning: Unknown Emulator" (hardcore unlocks cannot be earned) appear, and why are unlocks softcore?** RetroAchievements treats clients whose User-Agent it has not registered as unknown: it adds a zero-point server notice (achievement ID 101000001) and automatically downgrades unlock requests to softcore. This is a RetroAchievements policy, not an app setting; even with **Hardcore mode = Yes**, an unregistered client only earns softcore and the two modes cannot be converted retroactively. Retro Online hides these server notices from the achievement list and toasts (they still appear in the log as `ra: aviso del servidor:`). To register the client, send a DM to RAdmin on RetroAchievements with the exact User-Agent `RetroOnline/1.1.0 (Nintendo Switch) rcheevos/12.5`; casual registration removes the notice, while hardcore credit requires RetroAchievements' separate hardcore verification.
+
+**Unlock popup and screenshots**: unlocks show a minimal square card in the top-right corner with the achievement title and points. With **Settings → RetroAchievements → Captura al desbloquear** enabled (default), the card also shows a thumbnail of the game frame at unlock (with a small star badge) and saves a 1280x720 screenshot to the Switch Album (`Nintendo/Album`, via `caps:su`). If the album service fails, PNG captures are written to `sdmc:/switch/retro-online/screenshots/`. Turn the setting off to keep the star-only card and avoid writing screenshots.
+
+**Resetting a game locally**: open the achievement list (Pause → Achievements, or Settings → RetroAchievements → View achievements) and press `Y` → **Reiniciar logros**. It clears local unlocks, the progress snapshot and pending uploads for the current game and writes an empty cached session so you can earn them again offline (useful for testing or replaying). This does **not** change your RetroAchievements account; to re-earn them on your account, reset that game's progress on the RetroAchievements website (game page → progress percentage/medal → Manage Progress → reset), then press **Sincronizar desbloqueos** in ACH Sync (or run `python ach-sync\ach_sync.py sync --dir <ra_cache>`) to refresh the local cache. The ACH Sync `reset` command performs the same local reset from the PC.
+
+**Offline use**: the first time you open a game with internet, Retro Online caches the account login, game achievement data and your unlocked list in `sdmc:/switch/retro-online/ra_cache/`. If there is no connection later, it logs in and loads the game from that cache, shows the achievements already unlocked on your account (plus ones earned locally), and shows **Offline** in Settings. Unlocks earned while offline are written to local files and retried/uploaded automatically when the connection returns, even after restarting the app. A game needs one online load (or a PC-seeded cache) before it can load offline. Check **Settings → System → View log** for `ra:` lines if something does not connect.
+
+**Keeping the console offline (ACH Sync)**: the console never needs internet. The separate **ACH Sync** app (release `ach-sync-v1.0.0`, source `ach-sync/`) pulls the cache over MTP from Retro Online (or works on a mounted SD `ra_cache` on Linux), fills it from a local ROM folder, and uploads offline unlocks. In its GUI on Windows leave **ROMs en la Switch (MTP)** and **Caché en la Switch por MTP** selected (Retro Online open) and press **Preparar logros de la biblioteca**: ACH Sync mirrors the supported ROMs from the console SD to a local temp folder incrementally to hash them, so you do not need to copy ROMs to the PC or use the file picker with an MTP device. **Sincronizar desbloqueos** uploads `pending.txt`/`unlocks_*.txt`, refreshes the cached session and pushes the updated cache back; cached games without pending unlocks are skipped automatically (use `sync --all` in the CLI only if you want to refresh every cached game). The interface can be switched between Spanish and English with the **ES / EN** buttons; use **Carpeta local de ROMs** if you keep a local copy. If pushes fail, make sure Retro Online is open rather than the separate MTP app. With `host=http://127.0.0.1` under `[retroachievements]` in `config.ini`, offline cache fallback is immediate instead of waiting for a network timeout.
+
+Single-game commands (from the repo root; use `ach-sync\ach_sync.py` on Windows or `/` on Linux):
+```text
+python ach-sync/ach_sync.py seed --dir "E:\ruta\ra_cache" --game 67b770405f7b87589e0342513b25fe9b
+python ach-sync/ach_sync.py sync --dir "E:\ruta\ra_cache"
+python ach-sync/ach_sync.py status --dir "E:\ruta\ra_cache"
+```
+`seed` downloads the account login, achievement set and start session for a game hash (or `--log`/`--last` from the console log) into `ra_cache`. `sync` uploads pending unlocks and refreshes sessions. On Linux, select the mounted SD `ra_cache` folder in ACH Sync; on Windows use MTP or a local cache folder.
+
+**Whole-library setup**: ACH Sync scans a local ROM library (`E:\ruta\roms`) and prepares the cache for every game recognized by RetroAchievements (Game Boy/Color, NES, SNES, GBA, Mega Drive/Genesis, Master System, Game Gear, Virtual Boy, Nintendo 64 and Pokémon Mini). The scan is offline; only recognized hashes are queried, `achievementsets`/`startsession` are cached per game, already-cached games are skipped, and hashes RetroAchievements does not know are remembered in `ach_sync_state.json` (tick **Reintentar ROMs no reconocidas** or use `--retry-unmatched` later). Requests are throttled (`--delay`, default 0.5 s) and retry with backoff on HTTP 429/5xx. ROM hacks or modified dumps without a RetroAchievements entry are reported as unmatched. CLI on any PC:
+```text
+python ach-sync/ach_sync.py seed-all --roms "E:\ruta\roms" --dir "E:\ruta\ra_cache" --delay 0.5
+```
+On Windows, run `ACH Sync.exe` from the ACH Sync release, or run `python ach-sync/ach_sync.py gui` from source. On Linux install `python3-tk` and run `python3 ach_sync.py gui`. Step-by-step guides with screenshots are in `ach-sync/GUIA.md` (Spanish) and `ach-sync/GUIDE.md` (English), and inside the release packages.
 
 ## Why is a game missing from the library?
 
@@ -122,7 +174,9 @@ Pair both controllers in the Switch controller menu before opening Retro Online.
 
 ## How do I update Retro Online?
 
-Copy the new NRO as `sdmc:/switch/retro-online/retro-online.nro.new` (via MTP, FTP or card reader). When Retro Online starts, it will offer to install it and restart. You can also replace `retro-online.nro` directly; always keep a single NRO in that folder.
+Copy the new NRO as `sdmc:/switch/retro-online/retro-online.nro.new` (via MTP, FTP or card reader). When Retro Online is in the library it offers to install it and restart; you can also open **Settings → System → Apply update**. On Switch the running `retro-online.nro` is locked, so the app stages the new file as `retro-online.next.nro`, chainloads it through hbmenu, copies it over `retro-online.nro` at startup and restarts into the canonical NRO. It needs hbmenu's NextLoad support (normal full-memory hbmenu launches). The old NRO is kept as `retro-online.nro.old` until the next update; temporary `.next`/`.installing` files are removed automatically.
+
+If you are updating from an old build whose own updater still tries to rename the running NRO, install the new NRO once manually (or delete the old NRO before copying the new one while the app is closed).
 
 ## Where is the log if a game crashes?
 

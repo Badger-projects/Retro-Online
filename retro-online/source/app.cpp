@@ -13,8 +13,10 @@
 #endif
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -46,6 +48,46 @@ std::string trim_spaces(const std::string& s) {
     while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
     while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
     return s.substr(a, b - a);
+}
+
+#ifdef __SWITCH__
+// Copies a file in chunks (used to install the staged update NRO while it is
+// the running executable, which cannot be renamed or deleted on the Switch).
+bool copy_file_stream(const std::string& src, const std::string& dst) {
+    FILE* in = fopen(src.c_str(), "rb");
+    if (!in) return false;
+    FILE* out = fopen(dst.c_str(), "wb");
+    if (!out) {
+        fclose(in);
+        return false;
+    }
+    char buf[256 * 1024];
+    bool ok = true;
+    for (;;) {
+        const size_t got = fread(buf, 1, sizeof(buf), in);
+        if (got > 0 && fwrite(buf, 1, got, out) != got) {
+            ok = false;
+            break;
+        }
+        if (got < sizeof(buf)) {
+            if (ferror(in)) ok = false;
+            break;
+        }
+    }
+    if (fclose(out) != 0) ok = false;
+    fclose(in);
+    if (!ok) remove(dst.c_str());
+    return ok;
+}
+#endif
+
+std::string lower_path_basename(std::string path) {
+    for (char& c : path) {
+        if (c == '\\') c = '/';
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const size_t slash = path.rfind('/');
+    return slash == std::string::npos ? path : path.substr(slash + 1);
 }
 
 std::string slot_label(int slot) {
@@ -953,6 +995,167 @@ void App::pushToast(const std::string& msg, uint64_t ms) {
     toastUntil_ = fsx::monotonic_ms() + ms;
 }
 
+void App::updateKeepAwake(bool active) {
+#ifdef __SWITCH__
+    if (active && !keepAwakeApplied_) {
+        bool previous = false;
+        keepAwakePrevValid_ = R_SUCCEEDED(appletIsAutoSleepDisabled(&previous));
+        keepAwakePrev_ = keepAwakePrevValid_ ? previous : false;
+        const Result rc = appletSetAutoSleepDisabled(true);
+        if (R_SUCCEEDED(rc)) {
+            keepAwakeApplied_ = true;
+            keepAwakeLastReportMs_ = 0;
+            fsx::log_msg("sleep: modo espera desactivado mientras MTP esta conectado");
+        } else {
+            fsx::log_msg("sleep: ERROR appletSetAutoSleepDisabled(1) 0x%08X", static_cast<unsigned>(rc));
+        }
+    } else if (!active && keepAwakeApplied_) {
+        const bool restore = keepAwakePrevValid_ ? keepAwakePrev_ : false;
+        const Result rc = appletSetAutoSleepDisabled(restore);
+        keepAwakeApplied_ = false;
+        fsx::log_msg("sleep: modo espera restaurado (%s, rc=0x%08X)",
+                     restore ? "auto-sleep ya estaba desactivado" : "auto-sleep activado", static_cast<unsigned>(rc));
+    }
+    if (active && keepAwakeApplied_) {
+        const uint64_t now = fsx::monotonic_ms();
+        if (keepAwakeLastReportMs_ == 0 || now - keepAwakeLastReportMs_ >= 15000) {
+            keepAwakeLastReportMs_ = now;
+            appletReportUserIsActive();
+        }
+    }
+#else
+    (void)active;
+#endif
+}
+
+// Builds a 1280x720 RGBA game capture (no UI overlays) for the achievement
+// toast thumbnail and the console gallery.
+bool App::captureUnlockScreenshot(RaUnlockNotice& notice) {
+    if (!current_ || !core_.loaded() || !core_.pixels()) return false;
+    const int fw = core_.frameWidth(), fh = core_.frameHeight();
+    if (fw <= 0 || fh <= 0) return false;
+
+    const int W = 1280, H = 720;
+    std::vector<uint8_t> shot(static_cast<size_t>(W) * H * 4);
+    for (size_t i = 0; i < shot.size(); i += 4) {
+        shot[i] = 20;
+        shot[i + 1] = 20;
+        shot[i + 2] = 24;
+        shot[i + 3] = 255;
+    }
+
+    float vw = W, vh = H;
+    switch (settings_.scale_mode) {
+        case 0:
+            if (core_.isN64()) {
+                vh = H;
+                vw = vh * 4.0f / 3.0f;
+            } else {
+                const int k = std::max(1, H / fh);
+                vw = static_cast<float>(fw * k);
+                vh = static_cast<float>(fh * k);
+            }
+            break;
+        case 1:
+            vh = H;
+            if (core_.isNes())
+                vw = vh * (static_cast<float>(fw) * 8.0f / 7.0f) / static_cast<float>(fh);
+            else if (core_.isSnes())
+                vw = vh * 4.0f / 3.0f;
+            else
+                vw = vh * static_cast<float>(fw) / static_cast<float>(fh);
+            break;
+        case 2:
+            vh = H;
+            vw = vh * 4.0f / 3.0f;
+            break;
+        default:
+            vw = W;
+            vh = H;
+            break;
+    }
+    vw = std::max(1.0f, std::min(vw, static_cast<float>(W)));
+    vh = std::max(1.0f, std::min(vh, static_cast<float>(H)));
+    const int dw = std::max(1, static_cast<int>(std::lround(vw)));
+    const int dh = std::max(1, static_cast<int>(std::lround(vh)));
+    const int dx = (W - dw) / 2, dy = (H - dh) / 2;
+
+    const uint32_t* src = core_.pixels();
+    const int spitch = std::max(1, core_.framePitch() / 4);
+    for (int y = 0; y < dh; ++y) {
+        int sy = static_cast<int>(static_cast<int64_t>(y) * fh / dh);
+        if (sy >= fh) sy = fh - 1;
+        const uint32_t* srow = src + static_cast<size_t>(sy) * spitch;
+        uint8_t* drow = shot.data() + (static_cast<size_t>(dy + y) * W + dx) * 4;
+        for (int x = 0; x < dw; ++x) {
+            int sx = static_cast<int>(static_cast<int64_t>(x) * fw / dw);
+            if (sx >= fw) sx = fw - 1;
+            const uint32_t px = srow[sx];
+            uint8_t* d = drow + static_cast<size_t>(x) * 4;
+            d[0] = static_cast<uint8_t>((px >> 16) & 0xFF);
+            d[1] = static_cast<uint8_t>((px >> 8) & 0xFF);
+            d[2] = static_cast<uint8_t>(px & 0xFF);
+            d[3] = 255;
+        }
+    }
+
+    // Square thumbnail: center crop 720x720 and scale to 96x96 (nearest).
+    const int T = 96;
+    std::vector<uint8_t> thumb(static_cast<size_t>(T) * T * 4);
+    const int cropX = (W - H) / 2;
+    for (int y = 0; y < T; ++y) {
+        const int sy = y * H / T;
+        const uint8_t* srow = shot.data() + (static_cast<size_t>(sy) * W + cropX) * 4;
+        uint8_t* drow = thumb.data() + static_cast<size_t>(y) * T * 4;
+        for (int x = 0; x < T; ++x) {
+            const int sx = x * H / T;
+            memcpy(drow + static_cast<size_t>(x) * 4, srow + static_cast<size_t>(sx) * 4, 4);
+        }
+    }
+    notice.thumb = std::move(thumb);
+    notice.thumb_w = T;
+    notice.thumb_h = T;
+    saveGalleryScreenshot(shot);
+    return true;
+}
+
+bool App::saveGalleryScreenshot(const std::vector<uint8_t>& rgba) {
+#ifdef __SWITCH__
+    Result rc = capssuInitialize();
+    if (R_SUCCEEDED(rc)) {
+        rc = capssuSaveScreenShot(rgba.data(), rgba.size(), AlbumReportOption_Disable,
+                                  AlbumImageOrientation_Unknown0, nullptr);
+        capssuExit();
+        if (R_SUCCEEDED(rc)) {
+            fsx::log_msg("ra: captura guardada en el Album de la Switch");
+            return true;
+        }
+        fsx::log_msg("ra: capssuSaveScreenShot fallo 0x%08X", static_cast<unsigned>(rc));
+    } else {
+        fsx::log_msg("ra: capssuInitialize fallo 0x%08X", static_cast<unsigned>(rc));
+    }
+#endif
+    // Desktop harness and Switch fallback when caps:su is unavailable: PNG.
+    static int seq = 0;
+    const std::string dir = fsx::path_join(fsx::home_dir(), "screenshots");
+    fsx::ensure_dir(dir);
+    char name[64];
+    snprintf(name, sizeof(name), "ra_%llu_%d.png", static_cast<unsigned long long>(time(nullptr)), ++seq);
+    const std::string path = fsx::path_join(dir, name);
+    SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(const_cast<uint8_t*>(rgba.data()), 1280, 720, 32,
+                                                           1280 * 4, SDL_PIXELFORMAT_RGBA32);
+    if (!surf) {
+        fsx::log_msg("ra: ERROR creando superficie para captura: %s", SDL_GetError());
+        return false;
+    }
+    const bool ok = IMG_SavePNG(surf, path.c_str()) == 0;
+    const char* err = ok ? "" : IMG_GetError();
+    SDL_FreeSurface(surf);
+    if (ok) fsx::log_msg("ra: captura guardada en %s", path.c_str());
+    else fsx::log_msg("ra: ERROR guardando captura PNG: %s", err);
+    return ok;
+}
+
 bool App::mappedHeld(int action) const {
     if (action < 0 || action >= GA_COUNT) return false;
     return input_.rawHeld(settings_.btn[action]);
@@ -1046,8 +1249,17 @@ void App::clearRewindThumbTextures() {
     rewindThumbTex_.clear();
 }
 
+void App::clearRewindPreviewTexture() {
+    if (rewindPreviewTex_) {
+        SDL_DestroyTexture(rewindPreviewTex_);
+        rewindPreviewTex_ = nullptr;
+    }
+    rewindPreviewSel_ = -1;
+}
+
 void App::clearRewindSnaps() {
     clearRewindThumbTextures();
+    clearRewindPreviewTexture();
     rewindSnaps_.clear();
     rewindOverlayOpen_ = false;
     rewindIndex_ = 0;
@@ -1056,10 +1268,15 @@ void App::clearRewindSnaps() {
 
 void App::openRewindOverlay() {
     if (rewindSnaps_.empty()) return;
+    if (ra_.hardcoreActive()) {
+        pushToast(i18n::tr("ra.hardcore_block_rewind"), 2600);
+        return;
+    }
     rewindOverlayOpen_ = true;
     rewindOpenMs_ = fsx::monotonic_ms();
     rewindIndex_ = static_cast<int>(rewindSnaps_.size()) - 1;
     clearRewindThumbTextures();
+    clearRewindPreviewTexture();
     for (const RewindSnapshot& s : rewindSnaps_) {
         SDL_Surface* surf = SDL_CreateRGBSurfaceWithFormatFrom(
             const_cast<uint8_t*>(s.thumb.data()), 160, 144, 24, 160 * 3, SDL_PIXELFORMAT_RGB24);
@@ -1075,6 +1292,7 @@ void App::openRewindOverlay() {
 void App::closeRewindOverlay(bool resumeAudio) {
     if (!rewindOverlayOpen_) return;
     clearRewindThumbTextures();
+    clearRewindPreviewTexture();
     rewindOverlayOpen_ = false;
     if (resumeAudio && screen_ == Screen::Game && current_ && core_.loaded()) {
         audio_.resume();
@@ -1094,9 +1312,12 @@ void App::restoreRewindSnapshot(int index) {
         return;
     }
     refreshBatterySnapshots();
+    // RetroAchievements re-evaluates memory from the restored point (softcore).
+    ra_.notifyCoreReset();
     // Keep the chosen snapshot and older ones; newer ones are now "the future".
     rewindSnaps_.resize(index + 1);
     clearRewindThumbTextures();
+    clearRewindPreviewTexture();
     rewindOverlayOpen_ = false;
     lastRewindSnapMs_ = fsx::monotonic_ms();
     shader_.resetHistory();
@@ -1136,6 +1357,11 @@ void App::clearSlotThumbs() {
 
 bool App::writeSaveState(int slot, bool showToast) {
     if (!current_ || !core_.loaded()) return false;
+    if (ra_.hardcoreActive()) {
+        fsx::log_msg("app: estado %d bloqueado por modo hardcore de RetroAchievements", slot);
+        if (showToast) pushToast(i18n::tr("ra.hardcore_block"), 3000);
+        return false;
+    }
     std::vector<uint8_t> payload;
     if (!core_.serialize(payload) || payload.empty()) {
         pushToast(i18n::tr("toast.serialize_fail"));
@@ -1164,6 +1390,10 @@ bool App::writeSaveState(int slot, bool showToast) {
 
 bool App::readSaveState(int slot, std::vector<uint8_t>& payload) {
     if (!current_) return false;
+    if (ra_.hardcoreActive()) {
+        fsx::log_msg("app: carga de estado %d bloqueada por modo hardcore de RetroAchievements", slot);
+        return false;
+    }
     std::vector<uint8_t> buf;
     if (!fsx::read_file(statePathFor(current_->base, slot), buf)) return false;
     if (buf.size() < sizeof(StateHeader)) return false;
@@ -1273,6 +1503,7 @@ void App::launchGame(int entryIndex, bool resume) {
         audio_.pause();
         core_.setAudioSink(nullptr, nullptr);
         audioSinkOn_ = false;
+        ra_.gameStopped();
         core_.unload();
         romData_.clear();
         romData_.shrink_to_fit();
@@ -1373,6 +1604,7 @@ void App::launchGame(int entryIndex, bool resume) {
         fsx::log_msg("launch: [3/9] audio.begin + core.load");
         audio_.begin(32768.0);
         std::string err;
+        core_.setControllerLayout(g.consoleId(), input_.padCount());
         if (!core_.load(romData_, g.path, g.coreKind(), err)) {
             abortLaunch(i18n::tr("toast.core_fail"));
             return;
@@ -1473,7 +1705,11 @@ void App::launchGame(int entryIndex, bool resume) {
             core_.runFrame();
         }
         int resumeSlot = 0;
-        if (linkActive() || netplaySession_) {
+        if (ra_.hardcoreActive()) {
+            // Hardcore RetroAchievements: never restore a save state (it would
+            // also allow replaying unlocks); start from a clean power-on.
+            fsx::log_msg("launch: RetroAchievements hardcore activo; se inicia sin estado de reanudacion");
+        } else if (linkActive() || netplaySession_) {
             // A linked/netplay session must start fresh on both consoles:
             // loading a local quick-resume state would desynchronise them.
             if (netplaySession_) {
@@ -1523,7 +1759,7 @@ void App::launchGame(int entryIndex, bool resume) {
         fastForward_ = false;
         pauseComboPrev_ = input_.rawHeld(BTN_ZL) && input_.rawHeld(BTN_ZR);
         dpadLogged_ = false;
-        p2Logged_ = false;
+        playersLoggedMask_ = 0;
         linkConnectedPrev_ = false;
         firstUpdateLoggedMs_ = 0;
         lastFlushMs_ = fsx::monotonic_ms();
@@ -1579,6 +1815,11 @@ void App::launchGame(int entryIndex, bool resume) {
         } else if (lastLaunchResumed_) {
             pushToast(i18n::tr("toast.continuing"));
         }
+        // RetroAchievements: after the core + any resume state are ready, hash
+        // the ROM and start the asynchronous game load (or store it so RA can
+        // pick it up if enabled later from the pause menu).
+        ra_.gameStarted(g.consoleId(), romData_);
+        fsx::log_memory("despues de iniciar RetroAchievements");
     } catch (const std::exception& e) {
         fsx::log_msg("launch: EXCEPCION: %s", e.what());
         abortLaunch(i18n::trf("toast.launch_error", e.what()));
@@ -1598,7 +1839,10 @@ void App::leaveGameToLibrary(bool saveAuto) {
     if (current_ && core_.loaded()) {
         flushBattery(false);
         if (saveAuto) {
-            if (linkActive() || wasNetplay) {
+            if (ra_.hardcoreActive()) {
+                fsx::log_msg("app: RetroAchievements hardcore activo; no se guardan estados automaticos de %s",
+                             current_->base.c_str());
+            } else if (linkActive() || wasNetplay) {
                 // Linked/netplay sessions only save battery data: the local
                 // suspend points hold extra state and are not portable.
                 fsx::log_msg("app: %s activo; no se guardan estados automaticos de %s",
@@ -1616,6 +1860,7 @@ void App::leaveGameToLibrary(bool saveAuto) {
     core_.setAudioSink(nullptr, nullptr);
     audioSinkOn_ = false;
     clearSlotThumbs();
+    ra_.gameStopped();
     core_.unload();
     if (ldn_.active()) fsx::log_msg("ldn: cerrando sala local");
     ldn_.stop();
@@ -1870,6 +2115,234 @@ void App::closeLogs() {
     settingsIndex_ = 4;
 }
 
+// ============================================================================
+// RetroAchievements integration
+// ============================================================================
+
+void App::syncRetroAchievements() {
+    std::string host = settings_.ra_host;
+    const char* envHost = getenv("RETRO_RA_HOST");
+    if (envHost && *envHost) host = envHost;
+    ra_.applyConfig(settings_.ra_enabled, settings_.ra_username, settings_.ra_token, settings_.ra_hardcore,
+                    settings_.ra_unofficial, host);
+}
+
+bool App::importRaAccountFile() {
+    // Allows configuring RetroAchievements without typing the token with the
+    // controller: copy ra_account.txt (or ra_token.txt) via MTP/FTP to the app
+    // folder or the SD root. Format: user and token lines, or key=value lines.
+    std::vector<std::string> candidates;
+    candidates.push_back(fsx::path_join(fsx::home_dir(), "ra_account.txt"));
+    candidates.push_back(fsx::path_join(fsx::home_dir(), "ra_token.txt"));
+#ifdef __SWITCH__
+    candidates.push_back("sdmc:/ra_account.txt");
+    candidates.push_back("sdmc:/ra_token.txt");
+#endif
+    std::string text;
+    std::string usedPath;
+    for (const std::string& p : candidates) {
+        std::vector<uint8_t> data;
+        if (fsx::read_file(p, data) && !data.empty()) {
+            text.assign(reinterpret_cast<const char*>(data.data()), data.size());
+            usedPath = p;
+            break;
+        }
+    }
+    if (usedPath.empty()) {
+        fsx::log_msg("ra: no se encontro ra_account.txt ni ra_token.txt");
+        return false;
+    }
+    if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
+        static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF)
+        text.erase(0, 3);
+
+    std::string user, token;
+    std::vector<std::string> positional;
+    std::istringstream in(text);
+    std::string raw;
+    while (std::getline(in, raw)) {
+        std::string line = trim_spaces(raw);
+        if (line.empty() || line[0] == '#' || line[0] == ';') continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos) {
+            positional.push_back(line);
+            continue;
+        }
+        std::string key = trim_spaces(line.substr(0, eq));
+        std::string val = trim_spaces(line.substr(eq + 1));
+        for (char& c : key) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (val.size() >= 2 && ((val.front() == '"' && val.back() == '"') ||
+                                (val.front() == '\'' && val.back() == '\'')))
+            val = val.substr(1, val.size() - 2);
+        if (val.empty()) continue;
+        if (key == "user" || key == "username" || key == "usuario" || key == "nombre") {
+            user = val;
+        } else if (key == "token" || key == "api" || key == "api_key" || key == "apikey" || key == "clave" ||
+                   key == "token_api") {
+            token = val;
+        }
+    }
+    if (user.empty() && token.empty()) {
+        if (positional.size() >= 2) {
+            user = positional[0];
+            token = positional[1];
+        } else if (positional.size() == 1) {
+            // A single line is the token when the username is already known;
+            // otherwise treat it as the username (some other line must hold the token).
+            if (!settings_.ra_username.empty()) token = positional[0];
+            else user = positional[0];
+        }
+    }
+    if (user.empty()) user = settings_.ra_username;
+    if (token.empty()) token = settings_.ra_token;
+    if (user.empty() || token.empty()) {
+        fsx::log_msg("ra: archivo de cuenta incompleto (%s): hacen falta usuario y token", usedPath.c_str());
+        return false;
+    }
+    settings_.ra_username = user;
+    settings_.ra_token = token;
+    settings_.ra_enabled = true;
+    settings_save(settings_, configPath());
+    fsx::log_msg("ra: cuenta importada de %s (usuario='%s', token=%u chars, RetroAchievements activado)",
+                 usedPath.c_str(), user.c_str(), (unsigned)token.size());
+    return true;
+}
+
+void App::onRetroAchievementsReset() {
+    if (!core_.loaded() || !current_) return;
+    fsx::log_msg("app: reinicio del nucleo solicitado por RetroAchievements (hardcore)");
+    core_.reset();
+    clearRewindSnaps();
+    lastRewindSnapMs_ = 0;
+    shader_.resetHistory();
+    core_.clearButtons();
+    nextFrame_ = fsx::now_us() / 1000000.0;
+    if (screen_ == Screen::Game) {
+        audio_.begin(core_.sampleRate());
+        audioSinkOn_ = false;
+        setAudioSinkEnabled(true);
+        audio_.resume();
+    }
+    pushToast(i18n::tr("ra.toast.reset"), 3600);
+}
+
+bool App::editTextValue(const char* header, const char* guide, const std::string& current, size_t maxLen,
+                        bool password, std::string& out) {
+#ifdef __SWITCH__
+    SwkbdConfig kbd;
+    if (R_FAILED(swkbdCreate(&kbd, 0))) {
+        fsx::log_msg("ra: swkbdCreate fallo");
+        return false;
+    }
+    swkbdConfigMakePresetDefault(&kbd);
+    if (header && *header) swkbdConfigSetHeaderText(&kbd, header);
+    if (guide && *guide) swkbdConfigSetGuideText(&kbd, guide);
+    if (!current.empty()) swkbdConfigSetInitialText(&kbd, current.c_str());
+    swkbdConfigSetStringLenMax(&kbd, static_cast<u32>(maxLen));
+    swkbdConfigSetStringLenMin(&kbd, 0);
+    if (password) swkbdConfigSetPasswordFlag(&kbd, 1);
+    char buf[256] = {};
+    const Result rc = swkbdShow(&kbd, buf, sizeof(buf));
+    swkbdClose(&kbd);
+    if (R_FAILED(rc)) {
+        fsx::log_msg("ra: teclado cancelado o fallo (0x%08X)", static_cast<unsigned>(rc));
+        return false;
+    }
+    out.assign(buf);
+    return true;
+#else
+    (void)header;
+    (void)guide;
+    (void)current;
+    (void)maxLen;
+    (void)password;
+    (void)out;
+    fsx::log_msg("ra: entrada de texto no disponible en el arnes de escritorio (editar config.ini)");
+    return false;
+#endif
+}
+
+void App::refreshAchievementList() {
+    achievementTitle_ = ra_.gameTitle();
+    if (achievementTitle_.empty() && current_) achievementTitle_ = current_->title;
+    achievementSummary_ = ra_.progressText();
+    achievementList_ = ra_.achievements();
+    const int n = static_cast<int>(achievementList_.size());
+    if (achievementSel_ >= n) achievementSel_ = std::max(0, n - 1);
+    if (achievementSel_ < 0) achievementSel_ = 0;
+}
+
+void App::openAchievements(Screen from) {
+    achievementsReturn_ = from;
+    achievementSel_ = 0;
+    achievementTop_ = 0;
+    refreshAchievementList();
+    screen_ = Screen::Achievements;
+    fsx::log_msg("ra: pantalla de logros abierta (%d logros, '%s')", static_cast<int>(achievementList_.size()),
+                 achievementTitle_.c_str());
+}
+
+void App::closeAchievements() {
+    if (achievementsReturn_ == Screen::Settings) {
+        settingsSidebar_ = false;
+        screen_ = Screen::Settings;
+    } else {
+        screen_ = Screen::Pause;
+    }
+}
+
+void App::updateAchievements() {
+    const int n = static_cast<int>(achievementList_.size());
+    const float y0 = 176.0f, rowH = 58.0f;
+    const int visible = 8;
+    if (n == 0) {
+        if (tapThisFrame_ || input_.pressed(UB_B) || input_.pressed(UB_A) || input_.pressed(UB_START)) {
+            tapThisFrame_ = false;
+            closeAchievements();
+        }
+        return;
+    }
+    if (tapThisFrame_) {
+        tapThisFrame_ = false;
+        const float x = tapVx_, y = tapVy_;
+        if (x > static_cast<float>(Gfx::VW) - 180.0f && y > 650.0f) {
+            closeAchievements();
+            return;
+        }
+        const int row = static_cast<int>(std::floor((y - y0) / rowH));
+        if (row >= 0 && row < visible && achievementTop_ + row < n && y >= y0) {
+            achievementSel_ = achievementTop_ + row;
+        }
+        return;
+    }
+    if (input_.pressed(UB_B)) {
+        closeAchievements();
+        return;
+    }
+    if (input_.pressed(UB_Y)) {
+        openConfirm(i18n::tr("ra.reset_local.title"), i18n::tr("ra.reset_local.msg"), [this]() {
+            if (ra_.resetLocalGameProgress()) {
+                // The game is reloaded asynchronously from the now-empty cache;
+                // refresh the list as soon as rcheevos finishes loading it.
+                achievementReloadPending_ = true;
+                pushToast(i18n::tr("ra.reset_local.done"), 3200);
+            } else {
+                pushToast(i18n::tr("ra.reset_local.fail"), 3200);
+            }
+            screen_ = Screen::Achievements;
+        }, Screen::Achievements);
+        return;
+    }
+    if (input_.pressed(UB_UP)) achievementSel_ = (achievementSel_ + n - 1) % n;
+    if (input_.pressed(UB_DOWN)) achievementSel_ = (achievementSel_ + 1) % n;
+    if (input_.pressed(UB_L)) achievementSel_ = std::max(0, achievementSel_ - visible);
+    if (input_.pressed(UB_R)) achievementSel_ = std::min(n - 1, achievementSel_ + visible);
+    if (achievementSel_ < achievementTop_) achievementTop_ = achievementSel_;
+    if (achievementSel_ >= achievementTop_ + visible) achievementTop_ = achievementSel_ - visible + 1;
+    if (achievementTop_ > std::max(0, n - visible)) achievementTop_ = std::max(0, n - visible);
+    if (achievementTop_ < 0) achievementTop_ = 0;
+}
+
 void App::quitApp() {
     fsx::log_msg("app: salida solicitada por el usuario");
     settings_save(settings_, configPath());
@@ -1879,6 +2352,111 @@ void App::quitApp() {
 bool App::pendingUpdate() const {
     const std::string p = fsx::path_join(fsx::home_dir(), "retro-online.nro.new");
     return fsx::file_exists(p) && fsx::file_size(p) >= 1024u * 1024u;
+}
+
+bool App::runningFromNextNro() const {
+    return lower_path_basename(selfPath_) == "retro-online.next.nro";
+}
+
+// Runs very early when the app was started from retro-online.next.nro (the
+// temporary update NRO). The running file cannot be renamed or deleted, but the
+// canonical retro-online.nro is no longer locked: copy the temporary NRO over
+// it (via a temp file) and chainload the canonical path. The caller should then
+// exit so hbmenu starts the installed NRO. Returns true when exiting to restart.
+bool App::finishNextInstallIfNeeded() {
+#ifdef __SWITCH__
+    const std::string dir = fsx::home_dir();
+    const std::string canonical = fsx::path_join(dir, "retro-online.nro");
+    const std::string next = fsx::path_join(dir, "retro-online.next.nro");
+    const std::string old = fsx::path_join(dir, "retro-online.nro.old");
+    const std::string tmp = fsx::path_join(dir, "retro-online.nro.installing");
+    const std::string marker = fsx::path_join(dir, "retro-online.update-done");
+
+    if (!runningFromNextNro()) {
+        if (fsx::file_exists(marker)) {
+            fsx::log_msg("update: limpiando restos de la actualizacion anterior");
+            if (fsx::file_exists(next)) {
+                const int rc = remove(next.c_str());
+                fsx::log_msg("update: borrar %s -> %d (errno=%d)", next.c_str(), rc, errno);
+            }
+            remove(tmp.c_str());
+            remove(marker.c_str());
+        }
+        return false;
+    }
+
+    if (!fsx::file_exists(next) || fsx::file_size(next) < 1024u * 1024u) {
+        fsx::log_msg("update: ERROR NRO temporal ausente o demasiado pequeno (%s)", next.c_str());
+        return false;
+    }
+    const uint64_t sz = fsx::file_size(next);
+    fsx::log_msg("update: ejecutando NRO temporal de actualizacion ('%s', %llu bytes)", selfPath_.c_str(),
+                 (unsigned long long)sz);
+
+    // 1) Copy the running temporary NRO to a non-running temp file.
+    remove(tmp.c_str());
+    if (!copy_file_stream(next, tmp) || fsx::file_size(tmp) != sz) {
+        fsx::log_msg("update: ERROR al copiar el NRO temporal (errno=%d)", errno);
+        remove(tmp.c_str());
+        return false;
+    }
+
+    // 2) Apart (or remove) the old canonical NRO. It is not running now, so
+    //    these operations should succeed even though they fail while running it.
+    remove(old.c_str());
+    if (fsx::file_exists(canonical)) {
+        if (rename(canonical.c_str(), old.c_str()) == 0) {
+            fsx::log_msg("update: NRO canonico anterior apartado como %s", old.c_str());
+        } else {
+            fsx::log_msg("update: rename(%s -> %s) fallo (errno=%d); intentando borrar",
+                         canonical.c_str(), old.c_str(), errno);
+            if (remove(canonical.c_str()) != 0) {
+                fsx::log_msg("update: ERROR no se pudo retirar el NRO canonico (errno=%d)", errno);
+                remove(tmp.c_str());
+                return false;
+            }
+        }
+    }
+    if (fsx::file_exists(canonical)) {
+        fsx::log_msg("update: ERROR el NRO canonico sigue existiendo");
+        remove(tmp.c_str());
+        return false;
+    }
+
+    // 3) Put the copied NRO in the canonical path.
+    if (rename(tmp.c_str(), canonical.c_str()) != 0) {
+        fsx::log_msg("update: ERROR rename(%s -> %s) fallo (errno=%d)", tmp.c_str(), canonical.c_str(), errno);
+        if (fsx::file_exists(old)) rename(old.c_str(), canonical.c_str());
+        remove(tmp.c_str());
+        return false;
+    }
+    fsx::log_msg("update: NRO canonico actualizado (%llu bytes)", (unsigned long long)fsx::file_size(canonical));
+    {
+        char stamp[32];
+        const int n = snprintf(stamp, sizeof(stamp), "%llu\n", (unsigned long long)fsx::unix_now());
+        fsx::write_file_atomic(marker, stamp, static_cast<size_t>(n > 0 ? n : 0));
+    }
+
+    // 4) Chainload the canonical NRO. The temporary one is cleaned up by the
+    //    canonical start (it cannot be deleted while it is executing).
+    if (!envHasNextLoad()) {
+        fsx::log_msg("update: entorno sin NextLoad; el NRO actualizado se usara al reabrir la app");
+        return false;
+    }
+    const std::string args = "\"" + canonical + "\"";
+    const Result rc = envSetNextLoad(canonical.c_str(), args.c_str());
+    fsx::log_msg("update: envSetNextLoad(%s, %s) -> 0x%08X", canonical.c_str(), args.c_str(),
+                 static_cast<unsigned>(rc));
+    if (R_FAILED(rc)) {
+        fsx::log_msg("update: no se pudo encadenar el NRO canonico; se usara al reabrir la app");
+        return false;
+    }
+    fsx::log_msg("update: reiniciando en el NRO canonico actualizado");
+    return true;
+#else
+    (void)selfPath_;
+    return false;
+#endif
 }
 
 void App::checkPendingUpdate() {
@@ -1905,25 +2483,103 @@ void App::applyUpdateAndRestart() {
         return;
     }
     settings_save(settings_, configPath());
+#ifdef __SWITCH__
+    // On Switch the running NRO cannot be renamed or deleted (fs error 0x2002).
+    // Instead, stage the update as a sibling .nro, chainload it through hbmenu,
+    // and let its first startup install itself over retro-online.nro.
+    const std::string next = fsx::path_join(dir, "retro-online.next.nro");
+    remove(next.c_str());
+    bool staged = false;
+    if (rename(nroNew.c_str(), next.c_str()) == 0) {
+        staged = true;
+    } else {
+        fsx::log_msg("update: rename(%s -> %s) fallo (errno=%d); copiando", nroNew.c_str(), next.c_str(), errno);
+        if (copy_file_stream(nroNew, next) && fsx::file_size(next) == sz) {
+            remove(nroNew.c_str());
+            staged = true;
+        } else {
+            remove(next.c_str());
+        }
+    }
+    if (!staged) {
+        fsx::log_msg("update: ERROR no se pudo preparar el NRO temporal de actualizacion");
+        pushToast(i18n::tr("toast.update.failed"), 4000);
+        return;
+    }
+    fsx::log_msg("update: NRO nuevo preparado como %s (%llu bytes)", next.c_str(), (unsigned long long)sz);
+    if (!envHasNextLoad()) {
+        fsx::log_msg("update: entorno sin NextLoad; no se puede encadenar el NRO temporal");
+        if (rename(next.c_str(), nroNew.c_str()) == 0)
+            fsx::log_msg("update: NRO nuevo restaurado como .nro.new");
+        else
+            fsx::log_msg("update: no se pudo restaurar .nro.new (errno=%d)", errno);
+        pushToast(i18n::tr("toast.update.failed"), 4000);
+        return;
+    }
+    const std::string args = "\"" + next + "\"";
+    const Result rc = envSetNextLoad(next.c_str(), args.c_str());
+    fsx::log_msg("update: envSetNextLoad(%s, %s) -> 0x%08X", next.c_str(), args.c_str(),
+                 static_cast<unsigned>(rc));
+    if (R_FAILED(rc)) {
+        fsx::log_msg("update: no se pudo encadenar el NRO temporal");
+        if (rename(next.c_str(), nroNew.c_str()) == 0)
+            fsx::log_msg("update: NRO nuevo restaurado como .nro.new");
+        else
+            fsx::log_msg("update: no se pudo restaurar .nro.new (errno=%d)", errno);
+        pushToast(i18n::tr("toast.update.failed"), 4000);
+        return;
+    }
+    fsx::log_msg("update: reiniciando en NRO temporal; se instalara en el arranque");
+    quit_ = true;
+    return;
+#endif
+    // Desktop harness (and any non-Switch build): the running executable is not
+    // locked, so replace retro-online.nro directly.
     remove(nroOld.c_str());
     const bool haveOld = fsx::file_exists(nro);
-    if (haveOld && rename(nro.c_str(), nroOld.c_str()) != 0) {
-        fsx::log_msg("update: ERROR no se pudo apartar el NRO actual");
-        pushToast(i18n::tr("toast.update.failed"), 4000);
-        return;
+    bool oldApart = !haveOld;
+    if (haveOld) {
+        if (rename(nro.c_str(), nroOld.c_str()) == 0) {
+            oldApart = true;
+            fsx::log_msg("update: NRO actual apartado como %s", nroOld.c_str());
+        } else {
+            fsx::log_msg("update: rename(%s -> %s) fallo (errno=%d)", nro.c_str(), nroOld.c_str(), errno);
+        }
     }
-    if (rename(nroNew.c_str(), nro.c_str()) != 0) {
+    bool placed = false;
+    if (rename(nroNew.c_str(), nro.c_str()) == 0) {
+        placed = true;
+    } else {
+        fsx::log_msg("update: rename(%s -> %s) fallo (errno=%d)", nroNew.c_str(), nro.c_str(), errno);
+        // Some filesystems refuse to rename over an existing entry: drop the
+        // old file explicitly and retry once.
+        if (oldApart || remove(nro.c_str()) == 0) {
+            if (rename(nroNew.c_str(), nro.c_str()) == 0) placed = true;
+            else fsx::log_msg("update: segundo intento de rename fallo (errno=%d)", errno);
+        }
+    }
+    if (!placed) {
         fsx::log_msg("update: ERROR no se pudo colocar el NRO nuevo");
-        if (haveOld) rename(nroOld.c_str(), nro.c_str());
+        if (oldApart && haveOld) {
+            if (rename(nroOld.c_str(), nro.c_str()) == 0)
+                fsx::log_msg("update: NRO antiguo restaurado");
+            else
+                fsx::log_msg("update: no se pudo restaurar el NRO antiguo (errno=%d)", errno);
+        }
         pushToast(i18n::tr("toast.update.failed"), 4000);
         return;
     }
+    fsx::log_msg("update: NRO nuevo colocado (%llu bytes)", (unsigned long long) sz);
     bool canRestart = true;
 #ifdef __SWITCH__
-    Result rc = envSetNextLoad(nro.c_str(), nro.c_str());
-    if (R_FAILED(rc)) {
-        fsx::log_msg("update: envSetNextLoad fallo 0x%08X", (unsigned) rc);
+    if (!envHasNextLoad()) {
+        fsx::log_msg("update: entorno sin NextLoad; no se puede reiniciar automaticamente");
         canRestart = false;
+    } else {
+        const std::string args = "\"" + nro + "\"";
+        const Result rc = envSetNextLoad(nro.c_str(), args.c_str());
+        fsx::log_msg("update: envSetNextLoad(%s, %s) -> 0x%08X", nro.c_str(), args.c_str(), (unsigned)rc);
+        if (R_FAILED(rc)) canRestart = false;
     }
 #endif
     if (!canRestart) {
@@ -1951,7 +2607,10 @@ void App::shutdown() {
     fsx::log_msg("shutdown: iniciando cierre limpio");
     if (core_.loaded() && current_) {
         flushBattery(false);
-        if (!linkActive()) {
+        if (ra_.hardcoreActive()) {
+            fsx::log_msg("shutdown: RetroAchievements hardcore activo; no se guardan estados automaticos de %s",
+                         current_->base.c_str());
+        } else if (!linkActive()) {
             writeSaveState(-1, false);
             writeSaveState(-2, false);
             fsx::log_msg("shutdown: estados automaticos guardados (auto + resume) para %s", current_->base.c_str());
@@ -1959,6 +2618,8 @@ void App::shutdown() {
             fsx::log_msg("shutdown: enlace activo; solo se guarda la bateria de %s", current_->base.c_str());
         }
     }
+    ra_.gameStopped();
+    ra_.shutdown();
     core_.unload();
     ldn_.stop();
     ftp_.stop();
@@ -1970,9 +2631,14 @@ void App::shutdown() {
     }
     clearSlotThumbs();
     clearRewindSnaps();
+    updateKeepAwake(false);
     if (frameTex_) {
         SDL_DestroyTexture(frameTex_);
         frameTex_ = nullptr;
+    }
+    if (raThumbTex_) {
+        SDL_DestroyTexture(raThumbTex_);
+        raThumbTex_ = nullptr;
     }
     shader_.shutdown();
     if (pauseBgTex_) {
@@ -1991,9 +2657,57 @@ void App::shutdown() {
 // ============================================================================
 
 void App::update() {
+    // Keep the console awake while the MTP server is connected (optional).
+    const bool mtpConnected = settings_.mtp_enabled && mtp_.running() && mtp_.state() == MtpServer::Connected;
+    updateKeepAwake(settings_.mtp_keep_awake && mtpConnected);
+    // RetroAchievements: hand completed HTTP responses to rcheevos on the main
+    // thread and queue any unlock/game notifications as toasts.
+    ra_.update();
+    {
+        std::string note;
+        while (ra_.takeNotification(note)) raToastQueue_.push_back(note);
+    }
+    {
+        RaUnlockNotice notice;
+        while (ra_.takeUnlockNotice(notice)) {
+            if (settings_.ra_screenshots && current_ && core_.loaded()) {
+                captureUnlockScreenshot(notice);
+            }
+            raUnlockQueue_.push_back(std::move(notice));
+        }
+    }
+    if (achievementReloadPending_ && ra_.gameLoaded()) {
+        achievementReloadPending_ = false;
+        if (screen_ == Screen::Achievements) {
+            refreshAchievementList();
+            achievementSel_ = 0;
+            achievementTop_ = 0;
+        }
+    }
+    {
+        const uint64_t now = fsx::monotonic_ms();
+        if ((raUnlockUntil_ == 0 || now >= raUnlockUntil_) && !raUnlockQueue_.empty()) {
+            raUnlock_ = std::move(raUnlockQueue_.front());
+            raUnlockQueue_.pop_front();
+            raUnlockStart_ = now;
+            raUnlockUntil_ = now + 5000;
+            if (raThumbTex_) {
+                SDL_DestroyTexture(raThumbTex_);
+                raThumbTex_ = nullptr;
+            }
+            if (!raUnlock_.thumb.empty()) {
+                raThumbTex_ = gfx_.createTextureFromRGBA(raUnlock_.thumb.data(), raUnlock_.thumb_w,
+                                                         raUnlock_.thumb_h);
+            }
+        }
+    }
     if (toastUntil_ != 0 && fsx::monotonic_ms() > toastUntil_) {
         toast_.clear();
         toastUntil_ = 0;
+    }
+    if ((toast_.empty() || fsx::monotonic_ms() >= toastUntil_) && !raToastQueue_.empty()) {
+        pushToast(raToastQueue_.front(), 5200);
+        raToastQueue_.pop_front();
     }
     // Online 2-player netplay: advance the connection/handshake in every
     // screen (so a peer leaving while we are in the pause menu is noticed).
@@ -2037,6 +2751,7 @@ void App::update() {
         case Screen::Settings: updateSettings(); break;
         case Screen::Confirm: updateConfirm(); break;
         case Screen::Logs: updateLogs(); break;
+        case Screen::Achievements: updateAchievements(); break;
     }
 }
 
@@ -2518,7 +3233,7 @@ void App::updateGame() {
         }
     }
 
-    if (rewindPressed && !core_.isN64() && !netplaySession_ && !rewindSnaps_.empty()) {
+    if (rewindPressed && !core_.isN64() && !netplaySession_ && !rewindSnaps_.empty() && !ra_.hardcoreActive()) {
         openRewindOverlay();
         return;
     }
@@ -2688,104 +3403,103 @@ void App::updateGame() {
             return lx || ly || rx || ry || btnHeld(GA_GB_A) || btnHeld(GA_GB_B) || btnHeld(GA_START) ||
                    btnHeld(GA_Z) || btnHeld(GA_L) || btnHeld(GA_R) || btnHeld(GA_TURBO_A) || btnHeld(GA_TURBO_B);
         };
-        sendPad(0, false);
-        if (input_.connected(1)) {
-            const bool p2Any = sendPad(1, true);
-            if (!p2Logged_ && p2Any) {
-                p2Logged_ = true;
-                fsx::log_msg("input: jugador 2 activo (mando #2: %s)", input_.padName(1));
+        for (int p = 0; p < Input::kMaxPads; ++p) {
+            if (p > 0 && !input_.connected(p)) continue;
+            const bool any = sendPad(p, p > 0);
+            if (any && !(playersLoggedMask_ & (1u << p))) {
+                playersLoggedMask_ |= static_cast<uint8_t>(1u << p);
+                fsx::log_msg("input: jugador %d activo (mando #%d: %s)", p + 1, p + 1, input_.padName(p));
             }
         }
     } else {
-    // D-pad: the cross and the left stick both feed the Game Boy D-pad.
-    const bool dUp = input_.held(UB_UP);
-    const bool dDown = input_.held(UB_DOWN);
-    const bool dLeft = input_.held(UB_LEFT);
-    const bool dRight = input_.held(UB_RIGHT);
-    core_.setButton(RETRO_DEVICE_ID_JOYPAD_UP, dUp);
-    core_.setButton(RETRO_DEVICE_ID_JOYPAD_DOWN, dDown);
-    core_.setButton(RETRO_DEVICE_ID_JOYPAD_LEFT, dLeft);
-    core_.setButton(RETRO_DEVICE_ID_JOYPAD_RIGHT, dRight);
-    if (!dpadLogged_ && (dUp || dDown || dLeft || dRight)) {
-        dpadLogged_ = true;
-        fsx::log_msg("game: cruceta enviada al nucleo (arriba=%d abajo=%d izq=%d der=%d)", dUp ? 1 : 0, dDown ? 1 : 0,
-                     dLeft ? 1 : 0, dRight ? 1 : 0);
-    }
-    // Master System / Game Gear (Genesis Plus GX, 2-button pad): JOYPAD_B is
-    // the console's button 1 and JOYPAD_A its button 2, so physical A/B map to
-    // 1/2 (the main action sits on the right, like A on the other systems).
-    const bool smsGg = current_ && (current_->sms || current_->gg);
-    if (smsGg) {
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_B, held[GA_GB_A]); // button 1
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_A, held[GA_GB_B]); // button 2
-    } else {
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_A, held[GA_GB_A]);
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_B, held[GA_GB_B]);
-    }
-    core_.setButton(RETRO_DEVICE_ID_JOYPAD_START, held[GA_START]);
-    core_.setButton(RETRO_DEVICE_ID_JOYPAD_SELECT, held[GA_SELECT]);
-    if (!core_.isVb()) {
-        // X/Y are Turbo A/B on GB/NES, Y/Z on Mega Drive, X/Y on SNES,
-        // X (turbo A) and Y on Pokemon Mini, A/B/X/Y on Game & Watch, Y/X on
-        // Saturn; in Virtual Boy the core uses X for its low-battery test
-        // mode, so the physical X/Y buttons are not forwarded there.
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_X, held[GA_TURBO_A]);
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_Y, held[GA_TURBO_B]);
-    }
-    if (core_.isSnes() || core_.isGba() || core_.isMd() || core_.isVb() || core_.isGw() || core_.isPokeMini() ||
-        core_.isSaturn()) {
-        // SNES / GBA / Mega Drive / Virtual Boy / Game & Watch / Pokemon Mini /
-        // Saturn L and R from the remappable per-console L/R actions (defaults:
-        // physical L/R shoulders).
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_L, held[GA_L]);
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_R, held[GA_R]);
-    }
-    if (core_.isSaturn()) {
-        // Saturn L and R triggers (Yabause maps L2/R2 to them).
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_L2, held[GA_Z]);
-        core_.setButton(RETRO_DEVICE_ID_JOYPAD_R2, held[GA_SELECT]);
-    }
-
-    if (core_.isNes() || core_.isSnes() || core_.isMd()) {
-        // Player 2 on NES/SNES/Mega Drive/Master System/Game Gear: fed by the
-        // second controller (pad 1) with the same remappable button layout; if
-        // no second pad exists this is all false.
-        auto p2 = [this](int action) { return input_.rawHeldPad(1, settings_.btn[action]); };
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_UP, input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_UP));
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_DOWN, input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_DOWN));
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_LEFT, input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_LEFT));
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_RIGHT, input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_RIGHT));
-        if (smsGg) {
-            core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_B, p2(GA_GB_A)); // button 1
-            core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_A, p2(GA_GB_B)); // button 2
-        } else {
-            core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_A, p2(GA_GB_A));
-            core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_B, p2(GA_GB_B));
+        // Generic pad mapping for players 1..4. Player 1 uses the UI-held
+        // actions (keyboard fallback included); players 2..4 come from their
+        // own controllers with the same per-console remappable layout.
+        const bool smsGg = current_ && (current_->sms || current_->gg);
+        const bool fourPads = input_.padCount() >= 3;
+        auto applyPad = [&](int corePort, int pad, bool primary) -> bool {
+            auto act = [&](int action) {
+                return primary ? held[action] : input_.rawHeldPad(pad, settings_.btn[action]);
+            };
+            auto dpad = [&](UiButton ub, int sdlButton) {
+                return primary ? input_.held(ub) : input_.rawHeldPad(pad, sdlButton);
+            };
+            const bool dUp = dpad(UB_UP, SDL_CONTROLLER_BUTTON_DPAD_UP);
+            const bool dDown = dpad(UB_DOWN, SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+            const bool dLeft = dpad(UB_LEFT, SDL_CONTROLLER_BUTTON_DPAD_LEFT);
+            const bool dRight = dpad(UB_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+            core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_UP, dUp);
+            core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_DOWN, dDown);
+            core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_LEFT, dLeft);
+            core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_RIGHT, dRight);
+            if (primary && !dpadLogged_ && (dUp || dDown || dLeft || dRight)) {
+                dpadLogged_ = true;
+                fsx::log_msg("game: cruceta enviada al nucleo (arriba=%d abajo=%d izq=%d der=%d)", dUp ? 1 : 0,
+                             dDown ? 1 : 0, dLeft ? 1 : 0, dRight ? 1 : 0);
+            }
+            const bool a = act(GA_GB_A), b = act(GA_GB_B);
+            if (smsGg) {
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_B, a); // button 1
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_A, b); // button 2
+            } else {
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_A, a);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_B, b);
+            }
+            const bool start = act(GA_START), select = act(GA_SELECT);
+            core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_START, start);
+            core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_SELECT, select);
+            bool any = dUp || dDown || dLeft || dRight || a || b || start || select;
+            if (!core_.isVb()) {
+                const bool x = act(GA_TURBO_A), y = act(GA_TURBO_B);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_X, x);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_Y, y);
+                any = any || x || y;
+            }
+            if (core_.isSnes() || core_.isGba() || core_.isMd() || core_.isVb() || core_.isGw() ||
+                core_.isPokeMini() || core_.isSaturn()) {
+                const bool l = act(GA_L), r = act(GA_R);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_L, l);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_R, r);
+                any = any || l || r;
+            }
+            if (core_.isSaturn()) {
+                const bool z = act(GA_Z);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_L2, z);
+                core_.setButton(corePort, RETRO_DEVICE_ID_JOYPAD_R2, select);
+                any = any || z;
+            }
+            return any;
+        };
+        applyPad(0, 0, true);
+        if (core_.isNes() || core_.isSnes() || core_.isMd()) {
+            // NES: Four Score maps pads 1..4 to libretro ports 0..3.
+            // SNES: Multitap on port 1 maps pads 1..4 to ports 0..3; port 2
+            //       (libretro port 4) mirrors pad 2 for standard 2P games.
+            // MD:   Teamplayer (3+ pads) maps pads 1..4 to ports 0..3 and
+            //       port 2 (libretro port 4) mirrors pad 2; with 1-2 pads the
+            //       two console ports are libretro ports 0..1.
+            // SMS:  Master Tap (3+ pads) maps pads 1..4 to ports 0..3.
+            for (int p = 1; p < Input::kMaxPads; ++p) {
+                if (!input_.connected(p)) continue;
+                if (current_ && current_->gg) break;
+                const bool any = applyPad(p, p, false);
+                if (p == 1 && (core_.isSnes() || (core_.isMd() && !(current_ && current_->sms)) ||
+                               (core_.isMd() && current_ && current_->sms && fourPads))) {
+                    if (core_.isSnes() || fourPads) applyPad(4, p, false);
+                }
+                if (any && !(playersLoggedMask_ & (1u << p))) {
+                    playersLoggedMask_ |= static_cast<uint8_t>(1u << p);
+                    fsx::log_msg("input: jugador %d activo (mando #%d: %s)", p + 1, p + 1, input_.padName(p));
+                }
+            }
         }
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_START, p2(GA_START));
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_SELECT, p2(GA_SELECT));
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_X, p2(GA_TURBO_A));
-        core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_Y, p2(GA_TURBO_B));
-        if (core_.isSnes() || core_.isMd()) {
-            core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_L, p2(GA_L));
-            core_.setButton(1, RETRO_DEVICE_ID_JOYPAD_R, p2(GA_R));
-        }
-        if (!p2Logged_ && (p2(GA_GB_A) || p2(GA_GB_B) || p2(GA_START) || p2(GA_SELECT) ||
-                           ((core_.isSnes() || core_.isMd()) && (p2(GA_L) || p2(GA_R))) ||
-                           input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_UP) ||
-                           input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_DOWN) ||
-                           input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_LEFT) ||
-                           input_.rawHeldPad(1, SDL_CONTROLLER_BUTTON_DPAD_RIGHT))) {
-            p2Logged_ = true;
-            fsx::log_msg("input: jugador 2 activo (mando #2: %s)", input_.padName(1));
-        }
     }
-    } // !core_.isN64()
     } // !netplaySession_
 
     int frames = ff ? 4 : 1;
     for (int i = 0; i < frames; ++i) {
         core_.runFrame();
+        ra_.onFrame();
         ++frameCounter_;
         if (frameCounter_ == 1) {
             fsx::log_msg("game: primer retro_run() completado (pixeles=%p, %dx%d)", (const void*)core_.pixels(),
@@ -2826,7 +3540,7 @@ void App::updateGame() {
     // N64 has no rewind; Saturn states exceed kMaxRewindStateBytes (~4.6 MB),
     // so serializing them every 2 s would only waste CPU (they are skipped).
     // Netplay disables rewind (restoring a local snapshot would desync).
-    if (!ff && !core_.isN64() && !core_.isSaturn() && !netplaySession_) {
+    if (!ff && !core_.isN64() && !core_.isSaturn() && !netplaySession_ && !ra_.hardcoreActive()) {
         const uint64_t snapNowMs = fsx::monotonic_ms();
         if (lastRewindSnapMs_ == 0 || snapNowMs - lastRewindSnapMs_ >= kRewindSnapIntervalMs) {
             lastRewindSnapMs_ = snapNowMs;
@@ -2837,6 +3551,17 @@ void App::updateGame() {
                     RewindSnapshot snap;
                     snap.state = std::move(st);
                     snap.thumb = std::move(th);
+                    const uint32_t* px = core_.pixels();
+                    const int pw = core_.frameWidth(), ph = core_.frameHeight();
+                    const int pitch = core_.framePitch() / 4;
+                    if (px && pw > 0 && ph > 0 && pitch >= pw) {
+                        snap.preview.resize(static_cast<size_t>(pw) * ph);
+                        for (int y = 0; y < ph; ++y)
+                            memcpy(&snap.preview[static_cast<size_t>(y) * pw], px + static_cast<size_t>(y) * pitch,
+                                   static_cast<size_t>(pw) * sizeof(uint32_t));
+                        snap.previewW = pw;
+                        snap.previewH = ph;
+                    }
                     snap.timeMs = snapNowMs;
                     rewindSnaps_.push_back(std::move(snap));
                     if (static_cast<int>(rewindSnaps_.size()) > kMaxRewindSnaps) rewindSnaps_.erase(rewindSnaps_.begin());
@@ -2862,6 +3587,10 @@ void App::pauseActivate(int idx) {
                 pushToast(i18n::tr("toast.netplay_no_states"));
                 break;
             }
+            if (ra_.hardcoreActive()) {
+                pushToast(i18n::tr("ra.hardcore_block"), 3000);
+                break;
+            }
             pauseSidebar_ = false;
             break;
         case 3:
@@ -2879,6 +3608,7 @@ void App::pauseActivate(int idx) {
                                 remove(thumbPathFor(current_->base, -2).c_str());
                             }
                             core_.reset();
+                            ra_.notifyCoreReset();
                             clearRewindSnaps();
                             lastRewindSnapMs_ = 0;
                             shader_.resetHistory();
@@ -2898,11 +3628,14 @@ void App::pauseActivate(int idx) {
                         Screen::Pause);
             break;
         case 4:
-            openSettings(Screen::Pause);
+            openAchievements(Screen::Pause);
             break;
         case 5:
+            openSettings(Screen::Pause);
+            break;
+        case 6:
             leaveGameToLibrary(true);
-            pushToast(i18n::tr("toast.saved_exit"));
+            pushToast(i18n::tr(ra_.hardcoreActive() ? "toast.exited_hardcore" : "toast.saved_exit"));
             break;
         default:
             break;
@@ -2914,6 +3647,10 @@ void App::slotActivate(int slot) {
     if (slot < 0 || slot >= kManualSlots) return;
     if (netplaySession_) {
         pushToast(i18n::tr("toast.netplay_no_states"));
+        return;
+    }
+    if (ra_.hardcoreActive()) {
+        pushToast(i18n::tr("ra.hardcore_block"), 3000);
         return;
     }
     slotIndex_ = slot;
@@ -2936,6 +3673,7 @@ void App::slotActivate(int slot) {
             return;
         }
         refreshBatterySnapshots();
+        ra_.notifyCoreReset();
         clearRewindSnaps();
         lastRewindSnapMs_ = 0;
         shader_.resetHistory();
@@ -2972,7 +3710,7 @@ void App::slotActivate(int slot) {
 }
 
 void App::updatePause() {
-    // Left column: 0 Continuar, 1 Cargar, 2 Crear, 3 Reiniciar, 4 Ajustes, 5 Salir.
+    // Left column: 0 Continuar, 1 Cargar, 2 Crear, 3 Reiniciar, 4 Logros, 5 Ajustes, 6 Salir.
     // Right column: the 4 suspend point cards (focus when pauseSidebar_ == false).
     if (tapThisFrame_) {
         tapThisFrame_ = false;
@@ -3111,19 +3849,20 @@ int App::languageIndex(const std::string& code) const {
 const char* App::settingsTabName(int tab) const {
     static const char* kKeys[kSettingsTabs] = {"settings.tab.0", "settings.tab.1", "settings.tab.2",
                                                 "settings.tab.3", "settings.tab.4", "settings.tab.5",
-                                                "settings.tab.6"};
+                                                "settings.tab.6", "settings.tab.7"};
     if (tab < 0 || tab >= kSettingsTabs) return "";
     return i18n::tr(kKeys[tab]);
 }
 
 int App::settingsItemCount(int tab) const {
     switch (tab) {
-        case 0: return 4;
+        case 0: return 5; // Pantalla: escala, shader, intensidad, ghosting, mostrar FPS
         case 1: return 2;
         case 2: return 1;
         case 3: return static_cast<int>(consoleActionList(settingsOwner()).size());
         case 4: return 2;
-        case 5: return 10; // Sistema: idioma, reanudar, FTP, MTP, ver/borrar log, ultima sesion, dir. FTP, aplicar actualizacion, estado MTP
+        case 5: return 11; // Sistema: idioma, reanudar, FTP, MTP, ver/borrar log, ultima sesion, dir. FTP, aplicar actualizacion, estado MTP, evitar espera con MTP
+        case 7: return 11; // RetroAchievements: activar, usuario, token, hardcore, no oficiales, capturas, estado, progreso, ver logros, reconectar, importar archivo
         default: return 8; // Enlace: modo, puerto, 4 octetos de IP, IP local y estado local (LDN)
     }
 }
@@ -3135,6 +3874,8 @@ std::string App::settingsItemLabel(int tab, int i) const {
                 case 0: return i18n::tr("settings.item.scale");
                 case 1: return i18n::tr("settings.item.shader");
                 case 2: return i18n::tr("settings.item.intensity");
+                case 3: return i18n::tr("settings.item.ghost");
+                case 4: return i18n::tr("settings.item.showfps");
                 default: return i18n::tr("settings.item.ghost");
             }
         case 1:
@@ -3159,7 +3900,23 @@ std::string App::settingsItemLabel(int tab, int i) const {
                 case 6: return i18n::tr("settings.item.lastsession");
                 case 7: return i18n::tr("settings.item.ftpaddr");
                 case 8: return i18n::tr("settings.item.applyupdate");
+                case 9: return i18n::tr("settings.item.mtpstatus");
+                case 10: return i18n::tr("settings.item.keepawake");
                 default: return i18n::tr("settings.item.mtpstatus");
+            }
+        case 7:
+            switch (i) {
+                case 0: return i18n::tr("ra.item.enabled");
+                case 1: return i18n::tr("ra.item.username");
+                case 2: return i18n::tr("ra.item.token");
+                case 3: return i18n::tr("ra.item.hardcore");
+                case 4: return i18n::tr("ra.item.unofficial");
+                case 5: return i18n::tr("ra.item.screenshots");
+                case 6: return i18n::tr("ra.item.status");
+                case 7: return i18n::tr("ra.item.progress");
+                case 8: return i18n::tr("ra.item.view");
+                case 9: return i18n::tr("ra.item.reconnect");
+                default: return i18n::tr("ra.item.import");
             }
         default:
             // Enlace
@@ -3187,6 +3944,8 @@ std::string App::settingsItemValue(int tab, int i) const {
                     snprintf(buf, sizeof(buf), "%d%%", settings_.shader_intensity);
                     return buf;
                 }
+                case 3: return i18n::tr(kGhostLabels[settings_.ghost]);
+                case 4: return i18n::tr(settings_.show_fps ? "common.yes" : "common.no");
                 default: return i18n::tr(kGhostLabels[settings_.ghost]);
             }
         case 1:
@@ -3217,7 +3976,27 @@ std::string App::settingsItemValue(int tab, int i) const {
                 case 6: return i18n::tr(previousCrash_ ? "settings.value.crash" : "settings.value.clean");
                 case 7: return ftpAddress();
                 case 8: return i18n::tr(pendingUpdate() ? "settings.value.update.ready" : "settings.value.update.none");
+                case 9: return mtpStatusText();
+                case 10: return i18n::tr(settings_.mtp_keep_awake ? "common.yes" : "common.no");
                 default: return mtpStatusText();
+            }
+        case 7:
+            switch (i) {
+                case 0: return i18n::tr(settings_.ra_enabled ? "common.on" : "common.off");
+                case 1:
+                    return settings_.ra_username.empty() ? std::string(i18n::tr("ra.value.notset"))
+                                                         : settings_.ra_username;
+                case 2:
+                    return settings_.ra_token.empty() ? std::string(i18n::tr("ra.value.notset"))
+                                                       : std::string(i18n::tr("ra.value.configured"));
+                case 3: return i18n::tr(settings_.ra_hardcore ? "common.yes" : "common.no");
+                case 4: return i18n::tr(settings_.ra_unofficial ? "common.yes" : "common.no");
+                case 5: return i18n::tr(settings_.ra_screenshots ? "common.yes" : "common.no");
+                case 6: return ra_.statusText();
+                case 7: return ra_.progressText();
+                case 8: return i18n::tr("common.open");
+                case 9: return i18n::tr("ra.value.reconnect");
+                default: return i18n::tr("ra.value.import");
             }
         default:
             switch (i) {
@@ -3268,7 +4047,11 @@ void App::settingsAdjust(int tab, int i, int dir) {
                 if (v < 0) v = 100;
                 if (v > 100) v = 0;
                 settings_.shader_intensity = v;
-            } else settings_.ghost = (settings_.ghost + dir + kGhostCount) % kGhostCount;
+            } else if (i == 3) {
+                settings_.ghost = (settings_.ghost + dir + kGhostCount) % kGhostCount;
+            } else if (i == 4) {
+                settings_.show_fps = !settings_.show_fps;
+            }
             shader_.resetHistory();
             break;
         case 1:
@@ -3317,6 +4100,9 @@ void App::settingsAdjust(int tab, int i, int dir) {
                     settings_.mtp_enabled = false;
                     pushToast(i18n::trf("toast.mtp_fail", mtp_.lastError().c_str()), 3600);
                 }
+            } else if (i == 10) {
+                settings_.mtp_keep_awake = !settings_.mtp_keep_awake;
+                fsx::log_msg("settings: evitar espera con MTP=%d", settings_.mtp_keep_awake ? 1 : 0);
             }
             break;
         case 6:
@@ -3332,9 +4118,19 @@ void App::settingsAdjust(int tab, int i, int dir) {
             }
             coreChanged = true;
             break;
+        case 7:
+            if (i == 0) settings_.ra_enabled = !settings_.ra_enabled;
+            else if (i == 3) settings_.ra_hardcore = !settings_.ra_hardcore;
+            else if (i == 4) settings_.ra_unofficial = !settings_.ra_unofficial;
+            else if (i == 5) {
+                settings_.ra_screenshots = !settings_.ra_screenshots;
+                fsx::log_msg("ra: capturas al desbloquear=%d", settings_.ra_screenshots ? 1 : 0);
+            }
+            break;
         default: break;
     }
     afterSettingChanged(coreChanged);
+    if (tab == 7) syncRetroAchievements();
     if (resort) {
         rebuildFiltered(keep);
         scrollY_ = 0.0f;
@@ -3342,6 +4138,47 @@ void App::settingsAdjust(int tab, int i, int dir) {
 }
 
 void App::settingsActivate(int tab, int i) {
+    if (tab == 7) {
+        if (i == 1) {
+            std::string value = settings_.ra_username;
+            if (editTextValue(i18n::tr("ra.edit.user_header"), i18n::tr("ra.edit.user_guide"), value, 40, false,
+                              value)) {
+                settings_.ra_username = trim_spaces(value);
+                fsx::log_msg("ra: usuario configurado ('%s')", settings_.ra_username.c_str());
+                afterSettingChanged(false);
+                syncRetroAchievements();
+            }
+        } else if (i == 2) {
+            std::string value = settings_.ra_token;
+            if (editTextValue(i18n::tr("ra.edit.token_header"), i18n::tr("ra.edit.token_guide"), value, 64, true,
+                              value)) {
+                settings_.ra_token = trim_spaces(value);
+                fsx::log_msg("ra: token configurado (%u caracteres)", (unsigned)settings_.ra_token.size());
+                afterSettingChanged(false);
+                syncRetroAchievements();
+            }
+        } else if (i == 8) {
+            openAchievements(Screen::Settings);
+        } else if (i == 9) {
+            if (!settings_.ra_enabled) {
+                pushToast(i18n::tr("ra.status.off"), 2200);
+            } else if (settings_.ra_username.empty() || settings_.ra_token.empty()) {
+                pushToast(i18n::tr("ra.status.unconfigured"), 2600);
+            } else {
+                ra_.reconnect();
+                pushToast(i18n::tr("ra.toast.reconnect"), 2000);
+            }
+        } else if (i == 10) {
+            if (importRaAccountFile()) {
+                afterSettingChanged(false);
+                syncRetroAchievements();
+                pushToast(i18n::trf("ra.toast.imported", settings_.ra_username.c_str()), 3200);
+            } else {
+                pushToast(i18n::tr("ra.toast.import_fail"), 3600);
+            }
+        }
+        return;
+    }
     if (tab != 5) return;
     if (i == 4) {
         openLogs();
@@ -3474,8 +4311,9 @@ void App::updateSettings() {
         if (y < top || y > top + boxH) return false;
         // Rows that are actions / info / remap are not selectors.
         if (tab == 3) return false;
-        if (tab == 5 && r >= 4) return false;
+        if (tab == 5 && r >= 4 && r <= 9) return false;
         if (tab == 6 && r >= 6) return false;
+        if (tab == 7 && (r == 1 || r == 2 || r >= 6)) return false;
         row = r;
         dir = (x < kRx + kRw * 0.30f) ? -1 : 1;
         return true;
@@ -3504,11 +4342,11 @@ void App::updateSettings() {
         }
         if (x < 480.0f) {
             // Red category panel: tap a category to open it.
-            const float navStart = 216.0f, navH = 56.0f;
+            const float navStart = 208.0f, navH = 50.0f;
             int r = static_cast<int>(std::floor((y - navStart) / navH));
             if (r >= 0 && r < kSettingsTabs) {
                 float top = navStart + r * navH;
-                if (y >= top && y <= top + 52.0f) {
+                if (y >= top && y <= top + 46.0f) {
                     settingsTab_ = r;
                     settingsIndex_ = 0;
                     settingsSidebar_ = false;
@@ -3554,6 +4392,8 @@ void App::updateSettings() {
                         const auto& list = consoleActionList(settingsOwner());
                         if (r >= 0 && r < static_cast<int>(list.size())) startRemap(list[r]);
                     } else if (tab == 5 && (r == 4 || r == 5 || r == 8)) {
+                        settingsActivate(tab, r);
+                    } else if (tab == 7 && (r == 1 || r == 2 || r == 8 || r == 9 || r == 10)) {
                         settingsActivate(tab, r);
                     }
                 }
@@ -3740,10 +4580,22 @@ void App::updateSettings() {
     if (tab == 5) {
         // Sistema: rows 0..3 are selectors/toggles (idioma, reanudar, FTP, MTP),
         // rows 4 and 5 actions, rows 6..8 read-only info.
-        if (settingsIndex_ <= 3) {
+        if (settingsIndex_ <= 3 || settingsIndex_ == 10) {
             if (input_.pressed(UB_LEFT)) settingsAdjust(tab, settingsIndex_, -1);
             if (input_.pressed(UB_RIGHT) || input_.pressed(UB_A)) settingsAdjust(tab, settingsIndex_, 1);
         } else if (settingsIndex_ == 4 || settingsIndex_ == 5 || settingsIndex_ == 8) {
+            if (input_.pressed(UB_A)) settingsActivate(tab, settingsIndex_);
+        }
+        return;
+    }
+    if (tab == 7) {
+        // RetroAchievements: 0/3/4/5 toggles, 1/2 text fields, 6/7 read-only
+        // status/progress, 8 view, 9 reconnect, 10 import.
+        if (settingsIndex_ == 0 || settingsIndex_ == 3 || settingsIndex_ == 4 || settingsIndex_ == 5) {
+            if (input_.pressed(UB_LEFT)) settingsAdjust(tab, settingsIndex_, -1);
+            if (input_.pressed(UB_RIGHT) || input_.pressed(UB_A)) settingsAdjust(tab, settingsIndex_, 1);
+        } else if (settingsIndex_ == 1 || settingsIndex_ == 2 || settingsIndex_ == 8 || settingsIndex_ == 9 ||
+                   settingsIndex_ == 10) {
             if (input_.pressed(UB_A)) settingsActivate(tab, settingsIndex_);
         }
         return;
@@ -3763,9 +4615,10 @@ void App::updateSettings() {
 // Main loop
 // ============================================================================
 
-int App::run(SDL_Window* win, SDL_Renderer* ren) {
+int App::run(SDL_Window* win, SDL_Renderer* ren, const std::string& selfPath) {
     win_ = win;
     ren_ = ren;
+    selfPath_ = selfPath;
 
     const char* envHome = getenv("RETRO_HOME");
     fsx::set_home_dir(envHome && *envHome ? envHome : "sdmc:/switch/retro-online");
@@ -3773,6 +4626,18 @@ int App::run(SDL_Window* win, SDL_Renderer* ren) {
     fsx::log_rotate_if_large(2 * 1024 * 1024);
     fsx::log_msg(" ");
     fsx::log_msg("================ Retro Online v%s ================", kAppVersion);
+#ifdef __SWITCH__
+    fsx::log_msg("entorno: NextLoad=%d appletType=%d", envHasNextLoad() ? 1 : 0,
+                 static_cast<int>(appletGetAppletType()));
+#endif
+    fsx::log_msg("ruta: %s", selfPath_.empty() ? "(desconocida)" : selfPath_.c_str());
+    // If we were chainloaded from the temporary update NRO, install it over
+    // the canonical retro-online.nro and restart into it before touching the UI.
+    if (finishNextInstallIfNeeded()) {
+        fsx::log_msg("update: saliendo para arrancar el NRO canonico actualizado");
+        fsx::log_close();
+        return 0;
+    }
     {
         SDL_version linked;
         SDL_GetVersion(&linked);
@@ -3827,6 +4692,15 @@ int App::run(SDL_Window* win, SDL_Renderer* ren) {
     }
     loadTranslations();
     initConfig();
+    if (settings_.ra_username.empty() || settings_.ra_token.empty()) importRaAccountFile();
+    ra_.init(kAppVersion, &core_);
+    ra_.setResetCallback([this]() { onRetroAchievementsReset(); });
+    syncRetroAchievements();
+    fsx::log_msg("config: retroachievements=%d usuario=%s hardcore=%d no_oficiales=%d host=%s",
+                 settings_.ra_enabled ? 1 : 0,
+                 settings_.ra_username.empty() ? "(sin configurar)" : settings_.ra_username.c_str(),
+                 settings_.ra_hardcore ? 1 : 0, settings_.ra_unofficial ? 1 : 0,
+                 settings_.ra_host.empty() ? "retroachievements.org" : settings_.ra_host.c_str());
     if (!syncFtpServer()) settings_.ftp_enabled = false;
     if (!syncMtpServer()) {
         settings_.mtp_enabled = false;

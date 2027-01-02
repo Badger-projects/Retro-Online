@@ -3,6 +3,7 @@
 
 #include <SDL.h>
 
+#include <deque>
 #include <functional>
 #include <map>
 #include <set>
@@ -17,6 +18,7 @@
 #include "input.h"
 #include "ldn_link.h"
 #include "netplay.h"
+#include "retroachievements.h"
 #include "settings.h"
 #include "shader.h"
 
@@ -75,7 +77,7 @@ struct GameEntry {
     bool coverTried = false;
 };
 
-enum class Screen { Splash, Library, Game, Pause, Settings, Confirm, Logs };
+enum class Screen { Splash, Library, Game, Pause, Settings, Confirm, Logs, Achievements };
 
 // One clickable console button (or extra function chip) in the Controls diagram.
 struct ControlDiagramButton {
@@ -93,17 +95,19 @@ struct ControlDiagramButton {
 // NSO-style rewind: periodic in-memory state + screenshot.
 struct RewindSnapshot {
     std::vector<uint8_t> state;
-    std::vector<uint8_t> thumb; // 160x144 RGB24
+    std::vector<uint8_t> thumb;    // 160x144 RGB24 (timeline card)
+    std::vector<uint32_t> preview; // ARGB8888 frame shown behind the timeline
+    int previewW = 0, previewH = 0;
     uint64_t timeMs = 0;
 };
 
 constexpr int kLogVisibleLines = 26;
-constexpr const char* kAppVersion = "1.0.1";
+constexpr const char* kAppVersion = "1.1.0";
 constexpr int kManualSlots = 4; // pause menu suspend points (the automatic one is extra)
 
 class App {
 public:
-    int run(SDL_Window* win, SDL_Renderer* ren);
+    int run(SDL_Window* win, SDL_Renderer* ren, const std::string& selfPath = "");
 
 private:
     // ---- setup / lifecycle ----
@@ -147,12 +151,15 @@ private:
     void startRemap(int action);
     void openLogs();
     void closeLogs();
+    void updateKeepAwake(bool active);
     void quitApp();
     // In-app update: a new NRO placed as retro-online.nro.new (via MTP/FTP)
     // is installed and the app relaunches itself through hbmenu.
     bool pendingUpdate() const;
     void checkPendingUpdate();
     void applyUpdateAndRestart();
+    bool runningFromNextNro() const;
+    bool finishNextInstallIfNeeded();
 
     // ---- update (one call per frame) ----
     void update();
@@ -165,7 +172,18 @@ private:
     void updateSettings();
     void updateConfirm();
     void updateLogs();
+    void updateAchievements();
     void handleCapture();
+
+    // ---- RetroAchievements ----
+    void syncRetroAchievements();
+    bool importRaAccountFile();
+    void onRetroAchievementsReset();
+    bool editTextValue(const char* header, const char* guide, const std::string& current, size_t maxLen,
+                       bool password, std::string& out);
+    void refreshAchievementList();
+    void openAchievements(Screen from);
+    void closeAchievements();
 
     // ---- state save / load ----
     bool writeSaveState(int slot, bool showToast);
@@ -181,6 +199,7 @@ private:
     std::vector<uint8_t> captureThumbRgb();
     void clearRewindSnaps();
     void clearRewindThumbTextures();
+    void clearRewindPreviewTexture();
     void openRewindOverlay();
     void closeRewindOverlay(bool resumeAudio);
     void restoreRewindSnapshot(int index);
@@ -230,7 +249,7 @@ private:
     void handleException(const char* where, const std::string& what);
 
     // ---- settings screen model ----
-    static const int kSettingsTabs = 7;
+    static const int kSettingsTabs = 8;
     int languageIndex(const std::string& code) const;
     const char* settingsTabName(int tab) const;
     int settingsItemCount(int tab) const;
@@ -254,13 +273,18 @@ private:
     void renderSplash();
     void renderLibrary();
     void renderGame(bool dim);
+    void renderRewindPreview();
     void renderRewindOverlay();
     void renderPause();
     void renderSettings();
     void renderLogs();
+    void renderAchievements();
     void renderConfirm();
     void renderRemapOverlay();
     void renderToast();
+    void renderUnlockNotice();
+    bool captureUnlockScreenshot(RaUnlockNotice& notice);
+    bool saveGalleryScreenshot(const std::vector<uint8_t>& rgba);
     void renderEmptyState(const char* title, const char* line1, const char* line2, const char* line3);
     void renderTile(GameEntry& g, float x, float y, float size, bool selected, float scale);
     void renderPlaceholder(const GameEntry& g, float x, float y, float w, float h);
@@ -344,11 +368,11 @@ private:
     SDL_Texture* frameTex_ = nullptr;
     SDL_Texture* thumbTex_[6] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
 
-    // pause menu: left column (5 items) + right column with the 4 suspend point slots
+    // pause menu: left column (7 items) + right column with the 4 suspend point slots
     int pauseIndex_ = 0;
     bool pauseSidebar_ = true; // true = focus on the left menu, false = focus on the slot cards
     int slotIndex_ = 0;
-    static const int kPauseItems = 6;
+    static const int kPauseItems = 7;
 
     // settings
     Screen settingsOrigin_ = Screen::Library;
@@ -390,7 +414,23 @@ private:
     std::vector<std::string> logLines_;
     int logScroll_ = 0;
 
-    // in-app update prompt
+    // RetroAchievements (client + achievement list screen)
+    RetroAchievements ra_;
+    std::deque<std::string> raToastQueue_;
+    std::deque<RaUnlockNotice> raUnlockQueue_;
+    RaUnlockNotice raUnlock_;
+    uint64_t raUnlockStart_ = 0;
+    uint64_t raUnlockUntil_ = 0;
+    SDL_Texture* raThumbTex_ = nullptr;
+    Screen achievementsReturn_ = Screen::Pause;
+    std::vector<RaAchievementView> achievementList_;
+    std::string achievementTitle_, achievementSummary_;
+    int achievementSel_ = 0;
+    int achievementTop_ = 0;
+    bool achievementReloadPending_ = false;
+
+    // in-app update prompt and own NRO path (argv[0])
+    std::string selfPath_;
     bool updatePrompted_ = false;
     uint64_t lastUpdateCheckMs_ = 0;
 
@@ -402,6 +442,12 @@ private:
     // toast
     std::string toast_;
     uint64_t toastUntil_ = 0;
+
+    // keep the console awake while MTP is connected (configurable)
+    bool keepAwakeApplied_ = false;
+    bool keepAwakePrev_ = false;
+    bool keepAwakePrevValid_ = false;
+    uint64_t keepAwakeLastReportMs_ = 0;
 
     // touch tap for the current frame (virtual 1280x720 coordinates)
     bool tapThisFrame_ = false;
@@ -426,11 +472,13 @@ private:
     uint64_t lastRewindSnapMs_ = 0;
     std::vector<RewindSnapshot> rewindSnaps_;
     std::vector<SDL_Texture*> rewindThumbTex_;
+    SDL_Texture* rewindPreviewTex_ = nullptr;
+    int rewindPreviewSel_ = -1;
     bool lastLaunchResumed_ = false;
     bool linkConnectedPrev_ = false;
     uint64_t firstUpdateLoggedMs_ = 0;
     bool dpadLogged_ = false;
-    bool p2Logged_ = false;
+    uint8_t playersLoggedMask_ = 0;
 
 #ifdef RETRO_HOST_TEST
     // Desktop-only automation used to exercise the UI headlessly.

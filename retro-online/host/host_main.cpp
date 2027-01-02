@@ -46,7 +46,7 @@ int main(int argc, char** argv) {
     int rc = 0;
     {
         App app;
-        rc = app.run(win, ren);
+        rc = app.run(win, ren, argc > 0 && argv[0] ? argv[0] : "");
     }
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);

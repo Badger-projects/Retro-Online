@@ -312,6 +312,9 @@ static int sw2_lazy_pending(uintptr_t site_rx)
         if (sw2_lazy_site[i] == site_rx) return 1;
     return 0;
 }
+#elif defined(HAVE_LIBNX)
+extern Jit sw1_n64_jit;
+extern int sw1_n64_jit_ready;
 #endif
 static void cache_flush(char* start, char* end)
 {
@@ -332,6 +335,23 @@ static void cache_flush(char* start, char* end)
         n = sw2_lazy_take(r, n, rx); /* link patches waiting: same request */
         if (R_FAILED(kaihenJitPublishRanges(&sw2_n64_jit, r, n)))
             abort();
+        return;
+    }
+#elif defined(HAVE_LIBNX)
+    if (sw1_n64_jit_ready) {
+        uintptr_t rx = (uintptr_t)jitGetRxAddr(&sw1_n64_jit);
+        uintptr_t rw = (uintptr_t)jitGetRwAddr(&sw1_n64_jit);
+        uintptr_t s = (uintptr_t)start, e = (uintptr_t)end;
+        s &= ~(uintptr_t)63;
+        e = (e + 63) & ~(uintptr_t)63;
+        if (s < rx) s = rx;
+        if (e > rx + sw1_n64_jit.size) e = rx + sw1_n64_jit.size;
+        if (e <= s) return;
+        const size_t len = (size_t)(e - s);
+        armDCacheFlush((void*)(rw + (s - rx)), len);
+        armICacheInvalidate((void*)s, len);
+        __asm__ volatile("dsb ish" ::: "memory");
+        __asm__ volatile("isb" ::: "memory");
         return;
     }
 #endif

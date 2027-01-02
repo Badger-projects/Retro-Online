@@ -1,6 +1,6 @@
 # Retro Online
 
-**Retro Online** is a multi-console frontend for **Nintendo Switch 2 (kaiHEN / hbmenu)** and **Nintendo Switch 1 (Atmosphere / hbmenu)** with its own interface inspired by classic console retro apps: cover library, per-system settings profiles, remappable controls, save states, rewind, local/online link and built-in FTP and MTP servers.
+**Retro Online** is a multi-console frontend for **Nintendo Switch 2 (kaiHEN / hbmenu)** and **Nintendo Switch 1 (Atmosphere / hbmenu)** with its own interface inspired by classic console retro apps: cover library, per-system settings profiles, remappable controls, save states, rewind, RetroAchievements, local/online link and built-in FTP and MTP servers.
 
 ![Retro Online splash screen](docs/screenshots/splash.png)
 
@@ -8,27 +8,27 @@
 | --- | --- |
 | ![GameCube-filtered library](docs/screenshots/biblioteca-gamecube.png) | ![Console dropdown](docs/screenshots/selector-consola.png) |
 
-Current version: **1.0.1**.
+Current version: **1.1.0**.
 
 ## Supported systems
 
 | System | Core | Extensions | SD folder | Notes |
 | --- | --- | --- | --- | --- |
 | Game Boy / Game Boy Color | Gambatte | `.gb` `.gbc` `.dmg` | `roms/gb`, `roms/gbc` | Battery save, RTC, save states, network and LDN Game Link |
-| NES / Famicom | FCEUmm | `.nes` `.unf` | `roms/nes` | Battery save, save states, 2 players, netplay |
-| SNES / Super Famicom | Snes9x | `.sfc` `.smc` `.fig` `.swc` (and extensionless files in `roms/snes`) | `roms/snes` | Battery save, RTC, save states, 2 players, netplay |
+| NES / Famicom | FCEUmm | `.nes` `.unf` | `roms/nes` | Battery save, save states, up to 4 players (Four Score), netplay |
+| SNES / Super Famicom | Snes9x | `.sfc` `.smc` `.fig` `.swc` (and extensionless files in `roms/snes`) | `roms/snes` | Battery save, RTC, save states, up to 4 players (Multitap), netplay |
 | Game Boy Advance | mGBA | `.gba` | `roms/gba` | Battery save, save states, network Game Link |
-| Mega Drive / Genesis | Genesis Plus GX | `.md` `.gen` `.smd` `.bin` | `roms/megadrive`, `roms/genesis`, `roms/md` | Battery save, save states, 2 players, netplay |
-| Master System | Genesis Plus GX | `.sms` | `roms/sms`, `roms/mastersystem` | Battery save, save states, netplay |
+| Mega Drive / Genesis | Genesis Plus GX | `.md` `.gen` `.smd` `.bin` | `roms/megadrive`, `roms/genesis`, `roms/md` | Battery save, save states, up to 4 players (Teamplayer when 3-4 pads are connected), netplay |
+| Master System | Genesis Plus GX | `.sms` | `roms/sms`, `roms/mastersystem` | Battery save, save states, up to 4 players (Master Tap when 3-4 pads are connected), netplay |
 | Game Gear | Genesis Plus GX | `.gg` | `roms/gg`, `roms/gamegear` | Battery save, save states, netplay |
 | Virtual Boy | Beetle VB | `.vb` `.vboy` | `roms/vb`, `roms/virtualboy` | Battery save, save states |
-| Nintendo 64 | Mupen64Plus-Next + GLideN64 | `.n64` `.z64` `.v64` | `roms/n64` | Switch 2 only (kaiHEN JIT), battery save, save states, 2 players |
+| Nintendo 64 | Mupen64Plus-Next + GLideN64 | `.n64` `.z64` `.v64` | `roms/n64` | Up to 4 players; kaiHEN JIT on Switch 2 and libnx JIT on Switch 1; battery save, save states |
 | Sega Saturn | Yabause | `.chd` `.cue` `.iso` `.mds` `.ccd` `.m3u` | `roms/saturn`, `roms/segasaturn` | Battery save, save states, netplay; no rewind |
 | Game & Watch | gw-libretro | `.mgw` | `roms/gw`, `roms/gameandwatch` | Battery save; no states or rewind |
 | Pokémon Mini | PokeMini | `.min` | `roms/pokemini`, `roms/min` | Battery save; built-in FreeBIOS |
 | GameCube | Dolphin NX (external) | `.iso` `.gcm` `.rvz` `.wia` `.ciso` `.gcz` | `roms/gc`, `roms/gamecube`, `roms/ngc` | Launched from the library; requires Dolphin NX |
 
-The **Switch 1** build includes every system above except Nintendo 64. The **Switch 2** build adds Nintendo 64 and the GameCube launcher for `dolphin-nx2.nro`.
+Both **Switch 2** and **Switch 1** builds include every system above. On Switch 1, Nintendo 64 uses the libnx JIT API and is intended for full-memory (hbmenu title override) sessions. GameCube uses the Dolphin NX launcher (`dolphin-nx2.nro` on Switch 2, `dolphin.nro` on Switch 1).
 
 ## Features
 
@@ -44,14 +44,14 @@ The **Switch 1** build includes every system above except Nintendo 64. The **Swi
 - Fullscreen view with dotted background, integer scaling (*pixel perfect*), native aspect, 4:3 or 16:9.
 - Shaders: **Sharp**, **Smooth**, **Scanlines**, **LCD grid** and **Pixel Transparency** (adjustable strength), plus optional LCD ghosting for Game Boy/Color.
 - Optional FPS counter and stereo audio, resampled from each core's native rate to 48 kHz.
-- **NSO-style rewind**: a snapshot every 2 s (up to 8, ~16 s) with a thumbnail; `ZL` opens the timeline, left/right selects, `A` restores and `B` cancels.
+- **NSO-style rewind**: a snapshot every 2 s (up to 8, ~16 s) with a thumbnail; `ZL` opens the timeline, left/right previews the selected position full-screen, `A` restores and `B` cancels.
 - **Fast forward** while holding `ZR` (4x, muted).
-- **Pause menu** with `ZL+ZR`: Continue, Load/Create suspend point, Restart game, Settings and Exit to library.
+- **Pause menu** with `ZL+ZR`: Continue, Load/Create suspend point, Restart game, RetroAchievements list, Settings and Exit to library.
 - **Save states**: 4 manual slots with thumbnail and date, an automatic suspend point and a resume state saved on exit. States are validated against the ROM and core before loading.
 - **Battery saves** `.sav` and RTC `.rtc` flushed periodically and on exit; GameCube memory cards are handled by Dolphin NX.
 
 ### Controllers and players
-- Controller 1 drives the UI and player 1; a second controller drives player 2 in NES, SNES, Mega Drive, Master System, Game Gear and N64.
+- Up to 4 controllers: pad 1 drives the UI and player 1, pads 2-4 drive players 2-4. Four-player support is automatic: N64 uses its four native ports, NES enables Four Score, SNES enables the Multitap, Mega Drive enables Teamplayer and Master System enables Master Tap when 3-4 pads are connected. Game Gear and Virtual Boy are single-player local.
 - Full remapping per console on the **controller diagram** or in **list** view, including Turbo, Rewind and Fast-forward actions.
 - D-pad or left stick as the D-pad; analog sticks and triggers for N64.
 - GameCube controllers are configured inside Dolphin NX.
@@ -63,8 +63,35 @@ The **Switch 1** build includes every system above except Nintendo 64. The **Swi
 - **Sound**: volume.
 - **Controls**: diagram or button list, with connected controller detection.
 - **Library**: sort order, favourites-only and resume on open.
-- **System**: language (ES/EN), resume on open, FTP server, MTP server, log viewer/clear, last session status and NRO update.
+- **System**: language (ES/EN), resume on open, FTP server, MTP server, keep awake with MTP, log viewer/clear, last session status and NRO update.
 - **Connection**: connection mode (off, server, client, local room or search room), port 56400–56409, server IP and local IP.
+- **RetroAchievements**: enable/disable, username and Connect API token, hardcore mode, unofficial achievements, screenshot on unlock, connection status/progress, achievement list and reconnect.
+
+### RetroAchievements
+- Built on **rcheevos 12.5** (`rc_client`), with achievement checks running every emulated frame and unlocks uploaded to RetroAchievements.
+- **Setup**: RetroAchievements' Connect API (used by rcheevos and this app) needs the **Connect API token** returned by a login with your username and password, not the Web API key shown on [retroachievements.org/settings](https://retroachievements.org/settings). The PC helper creates it without storing your password:
+  The easiest way is the separate **ACH Sync** companion release (its own release, source in `ach-sync/`): press **Cuenta RA...** in the app or run
+  ```text
+  python ach-sync/ach_sync.py login --dir <carpeta_ra_cache>
+  ```
+  It asks for your username/password (password hidden), calls `login2` once and writes `ra_account.txt` next to `ra_cache`. Then import that file on the console. You can also enter the username and token in Settings → RetroAchievements and enable it. No password is stored on the console.
+- **Account file (no typing)**: copy `ra_account.txt` into `sdmc:/switch/retro-online/` or the SD root (`sdmc:/ra_account.txt`), for example:
+  ```text
+  usuario=TuUsuario
+  token=TuTokenDeConexion
+  
+  ```
+  Two plain lines (`usuario` then `token`) also work; `ra_token.txt` is accepted too (a single line uses the token if the username is already configured). The file is imported automatically at startup when username/token are empty, or on demand with Settings → RetroAchievements → **Importar desde ra_account.txt**. The file is left untouched; no token is shown on screen or in the log.
+- **Supported systems**: Game Boy/Color, NES/Famicom, SNES/Super Famicom, Game Boy Advance, Mega Drive/Genesis, Master System, Game Gear, Virtual Boy, Nintendo 64 and Pokémon Mini. Sega Saturn, Game & Watch and the external GameCube launcher are not identified yet.
+- Unlocks and game completion appear as on-screen toasts and in the log. The pause menu and Settings both open the achievement list for the current game (locked/unlocked state, points and progress).
+- **Hardcore mode**: disables suspend points, rewind and automatic resume loading/saving while active. Enabling it during a game resets the emulated system, as required by RetroAchievements. Achievements already earned in softcore are tracked separately from hardcore unlocks. RetroAchievements only credits hardcore unlocks from clients it has registered/approved for hardcore; unregistered clients (including Retro Online until accepted) get softcore unlocks and a server notice ("Warning: Unknown Emulator"). Server notices (achievement IDs from 101000001 up) are hidden from the list and toasts; the log still records `ra: aviso del servidor: ...`. To request registration, send a DM to RAdmin with the exact User-Agent, `RetroOnline/1.1.0 (Nintendo Switch) rcheevos/12.5`.
+- **Unofficial achievements** can be shown with their own toggle. The Connect API token is stored in `config.ini` (plain text, like the other app settings).
+- **Achievement popup and gallery capture**: unlocks appear as a minimal square card in the top-right corner (Steam/PC style) with the label, achievement title and points. With **Captura al desbloquear** enabled (default), the capture tile shows a thumbnail of the game frame at unlock with a small star badge, and the 1280x720 capture is saved to the Switch Album (`Nintendo/Album`). If the album service is unavailable on the running environment, captures fall back to PNG files in `sdmc:/switch/retro-online/screenshots/`. Disable the setting to keep the plain star tile and skip captures.
+- **Local reset per game**: in the achievement list press `Y` → **Reiniciar logros** to clear local unlocks, local progress and pending award requests for that game and write an empty cached session, so it can be replayed/tested offline. Your RetroAchievements account is not modified; to re-earn achievements on your account, reset that game's progress on the RetroAchievements website first. The ACH Sync companion has the same operation in its GUI/CLI (`reset`).
+- **Offline cache and sync**: after a successful online login/game load, the account login, game achievement sets, last session unlocks and local progress are cached under `sdmc:/switch/retro-online/ra_cache/`. Without internet the app logs in and loads the game from that cache, shows the achievements already unlocked on the account or locally, and marks the status as **Sin conexión (offline)**. Unlocks earned offline are saved locally (`unlocks_<hash>.txt` + pending award requests in `pending.txt`); when the network returns, pending unlocks are retried and uploaded automatically, including after restarting the app. A game needs one online load first to populate its cache, or the ACH Sync companion can fill it without giving the console internet access:
+  - The separate **ACH Sync** companion application (its own GitHub release; source in `ach-sync/`) fills the cache for the whole ROM library without giving the console internet access, uploads offline unlocks, refreshes the cache and can pull/push `ra_cache` over MTP on Windows (reading the ROMs directly from the console SD over MTP by default) or work on a mounted SD card on Linux. It also handles single-game seed/reset/status, has a Spanish/English interface and the one-time Connect API token login. See `ach-sync/GUIA.md` (Spanish guide with screenshots), `ach-sync/GUIDE.md` (English guide with screenshots), `ach-sync/README.md` and the ACH Sync release notes.
+  For a console kept fully offline, setting `host=http://127.0.0.1` under `[retroachievements]` makes the API attempts fail immediately and fall back to the cache without waiting for a network timeout.
+- Network requests use the console's native TLS stack (system certificate store) on Switch and WinHTTP in the desktop harness.
 
 ### Multiplayer and link
 
@@ -85,8 +112,8 @@ The **Switch 1** build includes every system above except Nintendo 64. The **Swi
 
 ### Network and files
 - **Built-in FTP server** (Settings → System, port 5000): anonymous access to the SD root to copy ROMs, covers, saves or `config.ini` from a PC.
-- **Built-in USB MTP server** (Settings → System): the console appears on a PC as an MTP device with read/write access to the full SD root (including `Nintendo/Album` for screenshots); it identifies as **Nintendo Switch 2** or **Nintendo Switch** depending on the build.
-- **In-app update**: copy a new NRO as `retro-online.nro.new` and the app offers to install it and restart on next launch.
+- **Built-in USB MTP server** (Settings → System): the console appears on a PC as an MTP device with read/write access to the full SD root (including `Nintendo/Album` for screenshots); it identifies as **Nintendo Switch 2** or **Nintendo Switch** depending on the build. While the MTP server is connected to a PC, automatic sleep is disabled by default (**Settings → System → Evitar suspensión con MTP / Keep awake with MTP**); the previous sleep setting is restored when the cable is unplugged, the option is turned off or the app exits.
+- **In-app update**: copy a new NRO as `retro-online.nro.new` and the app offers to install it. On Switch the update is staged as `retro-online.next.nro`, chainloaded through hbmenu, installed over `retro-online.nro` on first start and restarted automatically (the running NRO itself cannot be overwritten); temporary files are cleaned up on the canonical start.
 
 ### GameCube with Dolphin NX
 - GameCube discs appear in the library as another console (own icon, cover or `GC` placeholder).
@@ -133,17 +160,18 @@ On N64 the left stick is the analog stick, the right stick maps the C buttons, `
 
 ### Pause
 
-Up/down selects **Continue**, **Load suspend point**, **Create suspend point**, **Restart game**, **Settings** or **Exit to library**. `A` confirms; in Load/Create, up/down picks the slot and `A` loads or saves. `B` goes back or resumes.
+Up/down selects **Continue**, **Load suspend point**, **Create suspend point**, **Restart game**, **Achievements**, **Settings** or **Exit to library**. `A` confirms; in Load/Create, up/down picks the slot and `A` loads or saves. In the Achievements screen up/down moves the selection, `L`/`R` pages and `B` goes back. `B` in the pause menu resumes the game.
 
 ## Installation
 
-1. Download the package for your console from the releases page:
-   - `retro-online-v1.0.1-switch2.zip` → extract `switch/retro-online/retro-online.nro` to the SD root.
-   - `retro-online-v1.0.1-switch1.zip` → same destination on the Switch 1 SD card.
+1. Download the package for your console from the **Retro Online v1.1.0** release:
+   - `retro-online-v1.1.0-switch2.zip` → extract `switch/retro-online/retro-online.nro` to the SD root.
+   - `retro-online-v1.1.0-switch1.zip` → same destination on the Switch 1 SD card.
 2. Keep a single `retro-online.nro` inside `switch/retro-online/`.
 3. Copy your ROMs to `roms/<system>/` (see the system table and the [FAQ](FAQ.md)).
 4. For GameCube, install Dolphin NX in `switch/dolphin/` (`dolphin-nx2.nro` on Switch 2, `dolphin.nro` on Switch 1) and copy your discs to `roms/gc/`.
 5. Launch **Retro Online** from hbmenu. Switch 2 requires kaiHEN; Switch 1 requires Atmosphere with hbmenu.
+6. Optional: download the separate **ACH Sync** release (`ach-sync-v1.0.0`) on the PC to prepare the offline RetroAchievements cache for your whole library and upload offline unlocks over USB MTP.
 
 The app does not include ROMs, BIOS files or covers.
 
@@ -177,17 +205,19 @@ The NRO icon is generated with `tools/make-icon.ps1`; covers with `tools/scrape-
 
 ### Desktop harness
 
-`host/` contains a Windows test harness that runs the app with SDL2 and PC builds of the cores, with autopilot modes for library, settings, diagrams, netplay, MTP and the GameCube launcher. It is not part of the NRO.
+`host/` contains a Windows test harness that runs the app with SDL2 and PC builds of the cores, with autopilot modes for library, settings, diagrams, netplay, MTP, the GameCube launcher and RetroAchievements (a local mock API can be selected with `RETRO_RA_HOST=http://127.0.0.1:<port>`). It is not part of the NRO.
 
 ## Repository layout
 
 | Path | Contents |
 | --- | --- |
-| `retro-online/source/` | C++17 app: `app` (logic), `app_ui` (screens and diagrams), `core_host` (libretro frontend), `netplay`, `ldn_link`, `ftp_server`, `mtp_*`, `audio`, `input`, `gfx`, `settings`, `i18n`, `shader`, `fs_utils` |
-| `retro-online/third_party/` | Bundled libretro cores and Makefiles |
+| `retro-online/source/` | C++17 app: `app` (logic), `app_ui` (screens and diagrams), `core_host` (libretro frontend), `retroachievements` + `http_client`, `netplay`, `ldn_link`, `ftp_server`, `mtp_*`, `audio`, `input`, `gfx`, `settings`, `i18n`, `shader`, `fs_utils` |
+| `retro-online/third_party/` | Bundled libretro cores, rcheevos 12.5 and their Makefiles |
 | `retro-online/romfs/` | Translations (`lang/strings.json`), fonts and credit notices embedded in the NRO |
 | `retro-online/tools/` | Build, deploy, icon and cover scraper scripts |
 | `retro-online/host/` | Desktop test harness |
+| `ach-sync/` | Separate ACH Sync companion application (Tkinter GUI/CLI + MTP helper) |
+| `release/` | Local release artifacts and GitHub release checklists (ignored by git) |
 | `docs/` | Architecture and screenshots |
 | `FAQ.md` | ROM setup, covers, saves, netplay and troubleshooting |
 
@@ -206,6 +236,7 @@ Retro Online is possible thanks to these open-source projects and cores:
 - **gw-libretro** — Game & Watch emulation (bundles Lua, bzip2 and zlib).
 - **PokeMini** — Pokémon Mini emulation (includes FreeBIOS).
 - **Dolphin NX** — Dolphin port for Switch 1/2 by [NaGaa95](https://github.com/NaGaa95/dolphin-nx), used as the external GameCube launcher.
+- **rcheevos** — RetroAchievements client/runtime (© RetroAchievements.org, MIT).
 - **libretro** — common core API and infrastructure.
 - **SDL2**, **SDL2_image**, **SDL2_ttf**, **FreeType**, **HarfBuzz**, **libpng**, **libjpeg**, **libwebp**, **zlib** and **bzip2** — input, audio, video and fonts.
 - **libnx** and **ounce-devkit** (libounce, OunceVK) — homebrew support for Switch 1 and Switch 2.

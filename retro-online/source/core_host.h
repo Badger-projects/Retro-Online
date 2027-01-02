@@ -26,9 +26,8 @@ enum CoreKind {
     CORE_COUNT = 10
 };
 
-// True when this build includes the Nintendo 64 core (the Switch 2 NRO; the
-// Switch 1 build defines RETRO_NO_N64 and uses the host stub instead).
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+// True when this build includes the Nintendo 64 core (both Switch builds).
+#if defined(__SWITCH__)
 constexpr bool kN64CoreBuilt = true;
 #else
 constexpr bool kN64CoreBuilt = false;
@@ -41,7 +40,12 @@ public:
     CoreHost();
     ~CoreHost();
 
-    // coreKind selects Gambatte (GB/GBC), FCEUmm (NES), Snes9x (SNES) or mGBA (GBA).
+    // coreKind selects the emulation core. The controller layout is chosen
+    // before load() from the console id and the number of connected pads.
+    void setControllerLayout(int consoleId, int players) {
+        consoleId_ = consoleId;
+        playerCount_ = players;
+    }
     bool load(const std::vector<uint8_t>& rom, const std::string& romPath, int coreKind, std::string& error);
     void unload();
     bool loaded() const { return loaded_; }
@@ -68,6 +72,11 @@ public:
     // Pointers into the core's own buffers (may be null / size 0).
     uint8_t* saveRam(size_t& size);
     uint8_t* rtc(size_t& size);
+    // Raw libretro memory blocks by RETRO_MEMORY_* id (for RetroAchievements).
+    void* getMemoryData(unsigned id) const;
+    size_t getMemorySize(unsigned id) const;
+    // Last RETRO_ENVIRONMENT_SET_MEMORY_MAPS descriptor set (or null).
+    const struct retro_memory_map* memoryMap() const { return memoryMapValid_ ? &memoryMap_ : nullptr; }
 
     double fps() const { return fps_; }
     double sampleRate() const { return sampleRate_; }
@@ -84,7 +93,7 @@ public:
     void setAxis(unsigned index, unsigned id, int value) { setAxis(0, index, id, value); }
     void setAxis(int port, unsigned index, unsigned id, int value);
     void clearButtons() {
-        for (int p = 0; p < 4; ++p) {
+        for (int p = 0; p < kMaxPorts; ++p) {
             buttons_[p] = 0;
             for (int i = 0; i < 4; ++i) axes_[p][i] = 0;
         }
@@ -112,8 +121,15 @@ private:
     int frameW_ = 160, frameH_ = 144;
     int framePitch_ = 160 * 4;
     std::vector<uint32_t> converted_; // ARGB8888 frame converted from the core's RGB565 (or N64 GL readback)
-    uint32_t buttons_[4] = {0, 0, 0, 0}; // per libretro joypad port (player 1..4)
-    int16_t axes_[4][4] = {};            // per port: [left X, left Y, right X, right Y]
+    static constexpr int kMaxPorts = 8;
+    uint32_t buttons_[kMaxPorts] = {}; // per libretro joypad port (players + multitap slots)
+    int16_t axes_[kMaxPorts][4] = {};  // per port: [left X, left Y, right X, right Y]
+    int consoleId_ = -1;
+    int playerCount_ = 2;
+    // Copy of the core's libretro memory map (pointers still reference the core).
+    std::vector<retro_memory_descriptor> memoryDescriptors_;
+    retro_memory_map memoryMap_{};
+    bool memoryMapValid_ = false;
     // Hardware-rendering callback registered by the N64 core (GLES3/FBO).
     retro_hw_render_callback hwRender_{};
     bool hwRenderSet_ = false;

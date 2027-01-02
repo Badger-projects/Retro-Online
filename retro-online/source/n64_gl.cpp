@@ -10,7 +10,7 @@
 
 #include "fs_utils.h"
 
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <switch.h>
@@ -298,7 +298,7 @@ bool N64Gl::readPixels(int w, int h, bool bottomLeftOrigin, std::vector<uint32_t
     return true;
 }
 
-#else  // Switch 1 build (RETRO_NO_N64) or desktop host harness: no N64 core / EGL
+#else  // desktop host harness: no N64 core / EGL
 
 struct N64Gl::Impl {};
 

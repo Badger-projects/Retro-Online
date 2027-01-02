@@ -135,6 +135,13 @@ void App::hostAutopilot(int f) {
                    : (mode && strcmp(mode, "netplay_host") == 0) ? 15
                    : (mode && strcmp(mode, "netplay_client") == 0) ? 16
                    : (mode && strcmp(mode, "gc") == 0) ? 17
+                   : (mode && strcmp(mode, "fourpads") == 0) ? 18
+                   : (mode && strcmp(mode, "update") == 0) ? 19
+                   : (mode && strcmp(mode, "ra") == 0) ? 20
+                   : (mode && strcmp(mode, "ra_settings") == 0) ? 21
+                   : (mode && strcmp(mode, "ra_hardcore") == 0) ? 22
+                   : (mode && strcmp(mode, "ra_enable_midgame") == 0) ? 23
+                   : (mode && strcmp(mode, "ra_offline") == 0) ? 24
                                                             : 0;
     }
     if (autoMode == 8) {
@@ -284,6 +291,172 @@ void App::hostAutopilot(int f) {
         }
         shot(host ? 275 : 300, host ? "h05_library_host" : "c05_library_client_peer_left");
         if (f == 345) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 19) {
+        // Pending-update check: leave the splash, wait for the confirmation
+        // dialog, accept it; host build swaps the files and exits.
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        shot(120, "01_update_confirm");
+        tap(125, SDLK_z, 1);
+        shot(160, "02_after_update");
+        if (f == 170) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 24) {
+        // Long offline-session run for testing the RA cache and pending unlock queue.
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        tap(30, SDLK_z, 1);
+        shot(650, "01_offline_game");
+        shot(1000, "02_offline_game_late");
+        if (f == 1050) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 23) {
+        // Enable RetroAchievements while a game is already running: launch with
+        // RA disabled, pause -> Settings -> RA tab -> toggle On, wait for login
+        // + game load and return to the game.
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        shot(25, "01_library");
+        tap(30, SDLK_z, 1);
+        shot(85, "02_game_ra_off");
+        pauseTap(95);
+        for (int d = 1; d <= 5; ++d) tap(98 + d * 2, SDLK_DOWN, 1); // Ajustes
+        tap(112, SDLK_z, 1);
+        tap(118, SDLK_UP, 1);    // sidebar: tab 7 RetroAchievements
+        tap(121, SDLK_RIGHT, 1); // enter rows
+        shot(130, "03_ra_off_settings");
+        tap(134, SDLK_z, 1);     // toggle On
+        shot(205, "04_ra_enabled_midgame");
+        tap(210, SDLK_x, 1);     // B: sidebar
+        tap(213, SDLK_x, 1);     // B: close Settings -> Pause
+        tap(218, SDLK_x, 1);     // B: resume game
+        shot(330, "05_game_ra_active");
+        if (f == 350) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 22) {
+        // Hardcore flow: launch a game, enable hardcore from Settings >
+        // RetroAchievements (rcheevos raises RESET), then return to the pause
+        // menu and confirm suspend points are blocked.
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        shot(25, "01_library");
+        tap(30, SDLK_z, 1);
+        shot(85, "02_game");
+        pauseTap(95);
+        shot(108, "03_pause");
+        for (int d = 1; d <= 5; ++d) tap(110 + d * 2, SDLK_DOWN, 1); // Ajustes
+        tap(124, SDLK_z, 1);
+        tap(130, SDLK_UP, 1);    // sidebar: tab 7 RetroAchievements
+        tap(133, SDLK_RIGHT, 1); // enter rows
+        shot(142, "04_ra_settings_game");
+        tap(145, SDLK_DOWN, 1);
+        tap(148, SDLK_DOWN, 1);
+        tap(151, SDLK_DOWN, 1);  // row 3: Modo hardcore
+        tap(154, SDLK_z, 1);     // toggle to Yes -> RESET event
+        shot(172, "05_hardcore_enabled");
+        tap(176, SDLK_x, 1);     // B: sidebar
+        tap(179, SDLK_x, 1);     // B: close Settings -> Pause
+        tap(184, SDLK_UP, 1);
+        tap(187, SDLK_UP, 1);
+        tap(190, SDLK_UP, 1);    // pause index 2: Crear
+        tap(194, SDLK_z, 1);     // blocked by hardcore -> toast
+        shot(204, "06_hardcore_blocked");
+        tap(208, SDLK_x, 1);     // resume game
+        shot(228, "07_game_after_reset");
+        if (f == 245) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 21) {
+        // RetroAchievements settings tab: open Settings, cycle to the last tab
+        // (RetroAchievements) and toggle it off/on with the mock server running.
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        shot(25, "01_library");
+        tap(30, SDLK_RETURN, 1); // Start: Settings
+        shot(45, "02_settings_open");
+        tap(50, SDLK_UP, 1);     // sidebar: last tab (RetroAchievements)
+        tap(54, SDLK_RIGHT, 1);  // enter rows
+        shot(72, "03_ra_settings");
+        tap(78, SDLK_z, 1);      // toggle off
+        shot(95, "04_ra_disabled");
+        tap(105, SDLK_z, 1);     // toggle on -> reconnect/login
+        shot(145, "05_ra_reenabled");
+        if (f == 160) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 20) {
+        // RetroAchievements flow (mock server via RETRO_RA_HOST): log in, launch
+        // the first NES game, open Pause > Logros, return to the game and wait
+        // for the achievements to unlock, then view the unlocked list.
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        shot(25, "01_library");
+        tap(30, SDLK_z, 1); // launch the first game
+        shot(85, "02_game_ra_loaded");
+        pauseTap(100);
+        shot(115, "03_pause_menu");
+        for (int d = 1; d <= 4; ++d) tap(118 + d * 2, SDLK_DOWN, 1);
+        tap(128, SDLK_z, 1);
+        shot(145, "04_achievements_locked");
+        tap(150, SDLK_x, 1); // B -> pause
+        tap(155, SDLK_x, 1); // B -> resume game
+        shot(425, "05_achievement_unlocked");
+        pauseTap(435);
+        for (int d = 1; d <= 4; ++d) tap(440 + d * 2, SDLK_DOWN, 1);
+        tap(452, SDLK_z, 1);
+        shot(470, "06_achievements_unlocked");
+        tap(475, SDLK_x, 1);
+        tap(480, SDLK_x, 1);
+        if (f == 500) {
+            fsx::log_msg("autopilot: enviando SDL_QUIT");
+            pushQuit();
+        }
+        return;
+    }
+    if (autoMode == 18) {
+        // Four-player test: attach four virtual controllers and press A on
+        // pads 2, 3 and 4 after launching the first NES game.
+        static SDL_Joystick* vj[4] = {};
+        if (f == 4) {
+            for (int i = 0; i < 4; ++i) {
+                int idx = SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER, 6, 16, 0);
+                vj[i] = SDL_JoystickOpen(idx);
+            }
+            fsx::log_msg("autopilot: cuatro mandos virtuales adjuntos");
+        }
+        shot(0, "00_splash");
+        tap(1, SDLK_z, 1);
+        shot(25, "01_library");
+        tap(30, SDLK_z, 1);
+        shot(90, "02_game");
+        if (f == 120 && vj[1]) SDL_JoystickSetVirtualButton(vj[1], 0, 1);
+        if (f == 130 && vj[2]) SDL_JoystickSetVirtualButton(vj[2], 0, 1);
+        if (f == 140 && vj[3]) SDL_JoystickSetVirtualButton(vj[3], 0, 1);
+        shot(165, "03_four_players");
+        if (f == 185) {
             fsx::log_msg("autopilot: enviando SDL_QUIT");
             pushQuit();
         }

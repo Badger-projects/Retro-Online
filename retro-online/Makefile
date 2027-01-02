@@ -19,14 +19,14 @@ PLATFORM ?= switch2
 
 #-------------------------------------------------------------------------------
 ifeq ($(PLATFORM),switch1)
-# Nintendo Switch 1 (Atmosphere / hbmenu): libnx + portlibs/switch. No N64
-# (needs the Switch 2 kaiHEN JIT and its prebuilt core) and no kaiHEN extras.
+# Nintendo Switch 1 (Atmosphere / hbmenu): libnx + portlibs/switch. Uses
+# libnx JIT for the Nintendo 64 dynarec and has no kaiHEN extras.
 include $(DEVKITPRO)/libnx/switch_rules
 
 TARGET      := retro-online-switch1
 BUILD       := build-switch1
 SOURCES     := source
-INCLUDES    := include third_party/gambatte/libgambatte/libretro-common/include
+INCLUDES    := include third_party/gambatte/libgambatte/libretro-common/include third_party/rcheevos/include third_party/rcheevos/src
 ROMFS       := romfs
 
 APP_TITLE   := Retro Online 1.0.1 (Switch 1)
@@ -54,7 +54,8 @@ SW1LIBS     := $(CURDIR)/third_party/gambatte/lib/switch1 $(CURDIR)/third_party/
                $(CURDIR)/third_party/snes9x/lib/switch1 $(CURDIR)/third_party/mgba/lib/switch1 \
                $(CURDIR)/third_party/genesis_plus_gx/lib/switch1 $(CURDIR)/third_party/beetle_vb/lib/switch1 \
                $(CURDIR)/third_party/gw/lib/switch1 $(CURDIR)/third_party/pokemini/lib/switch1 \
-               $(CURDIR)/third_party/yabause/lib/switch1
+               $(CURDIR)/third_party/yabause/lib/switch1 $(CURDIR)/third_party/mupen64plus_next/lib/switch1 \
+               $(CURDIR)/third_party/rcheevos/lib/switch1
 
 LIBS        := -Wl,--start-group \
                -lSDL2_image -lSDL2_ttf -lSDL2 \
@@ -62,11 +63,12 @@ LIBS        := -Wl,--start-group \
                -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lnx -lpthread -lm \
                -lgambatte_core -lfceumm_core -lsnes9x_core -lmgba_core \
                -lgenesis_core -lbeetle_vb_core -lgw_core -lpokemini_core -lyabause_core \
+               -lmupen64_next_core -lrcheevos \
                -Wl,--end-group
 
 LIBDIRS     := $(SW1PORTS) $(DEVKITPRO)/libnx
 CORELIBDIRS := $(SW1LIBS)
-CORE_DIRS   := gambatte fceumm snes9x mgba genesis_plus_gx beetle_vb gw pokemini yabause
+CORE_DIRS   := gambatte fceumm snes9x mgba genesis_plus_gx beetle_vb gw pokemini yabause rcheevos
 
 else
 # Nintendo Switch 2 (kaiHEN / ounce-devkit): libounce + OunceVK + libkaihen.
@@ -75,7 +77,7 @@ include $(DEVKITPRO)/libounce/switch2_rules
 TARGET      := retro-online
 BUILD       := build
 SOURCES     := source
-INCLUDES    := include third_party/gambatte/libgambatte/libretro-common/include
+INCLUDES    := include third_party/gambatte/libgambatte/libretro-common/include third_party/rcheevos/include third_party/rcheevos/src
 ROMFS       := romfs
 
 APP_TITLE   := Retro Online 1.0.1
@@ -101,7 +103,7 @@ LIBS        := -Wl,--start-group \
                -lEGL -lGLESv2 -lglapi -ldrm_nouveau -lnx -lpthread -lm \
                -lgambatte_core -lfceumm_core -lsnes9x_core -lmgba_core \
                -lgenesis_core -lbeetle_vb_core -lgw_core -lpokemini_core -lyabause_core \
-               -lmupen64_next_core \
+               -lmupen64_next_core -lrcheevos \
                $(DEVKITPRO)/portlibs/switch2/lib/kaihen-jit.o \
                -Wl,--end-group
 
@@ -109,12 +111,12 @@ LIBDIRS     := $(PORTLIBS) $(LIBNX) $(CURDIR)/third_party/gambatte $(CURDIR)/thi
                $(CURDIR)/third_party/snes9x $(CURDIR)/third_party/mgba \
                $(CURDIR)/third_party/genesis_plus_gx $(CURDIR)/third_party/beetle_vb \
                $(CURDIR)/third_party/gw $(CURDIR)/third_party/pokemini $(CURDIR)/third_party/yabause \
-               $(CURDIR)/third_party/mupen64plus_next $(DEVKITPRO)/portlibs/switch2
+               $(CURDIR)/third_party/mupen64plus_next $(CURDIR)/third_party/rcheevos $(DEVKITPRO)/portlibs/switch2
 CORELIBDIRS := $(CURDIR)/third_party/gambatte $(CURDIR)/third_party/fceumm \
                $(CURDIR)/third_party/snes9x $(CURDIR)/third_party/mgba \
                $(CURDIR)/third_party/genesis_plus_gx $(CURDIR)/third_party/beetle_vb \
                $(CURDIR)/third_party/gw $(CURDIR)/third_party/pokemini $(CURDIR)/third_party/yabause
-CORE_DIRS   := gambatte fceumm snes9x mgba genesis_plus_gx beetle_vb gw pokemini yabause
+CORE_DIRS   := gambatte fceumm snes9x mgba genesis_plus_gx beetle_vb gw pokemini yabause rcheevos
 endif
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
@@ -171,6 +173,7 @@ else
 	@$(MAKE) --no-print-directory -C third_party/gw -j4
 	@$(MAKE) --no-print-directory -C third_party/pokemini -j4
 	@$(MAKE) --no-print-directory -C third_party/yabause -j4
+	@$(MAKE) --no-print-directory -C third_party/rcheevos -j4
 endif
 
 $(BUILD): core
@@ -192,6 +195,7 @@ else
 	@$(MAKE) --no-print-directory -C third_party/gw clean
 	@$(MAKE) --no-print-directory -C third_party/pokemini clean
 	@$(MAKE) --no-print-directory -C third_party/yabause clean
+	@$(MAKE) --no-print-directory -C third_party/rcheevos clean
 endif
 
 #-------------------------------------------------------------------------------

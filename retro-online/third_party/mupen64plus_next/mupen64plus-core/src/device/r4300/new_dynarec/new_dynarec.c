@@ -55,7 +55,6 @@
 #include "device/rcp/mi/mi_controller.h"
 #include "device/rcp/rsp/rsp_core.h"
 
-#if !defined(WIN32)
 #if defined(__SWITCH2__)
 #include <switch.h>
 #include <kaihen.h>
@@ -63,11 +62,13 @@
    publishing it to the rx view; see cache_flush() in arm64/assem_arm64.c */
 Jit sw2_n64_jit;
 int sw2_n64_jit_ready;
-#elif !defined(HAVE_LIBNX)
+#elif defined(HAVE_LIBNX)
+#include <switch.h>
+/* Switch 1: libnx JIT buffer (rw alias + rx alias) with cache maintenance. */
+Jit sw1_n64_jit;
+int sw1_n64_jit_ready;
+#elif !defined(WIN32)
 #include <sys/mman.h>
-#else
-#include "../../../../../switch/mman.h"
-#endif // HAVE_LIBNX
 #endif
 
 #if defined(RECOMPILER_DEBUG) && !defined(RECOMP_DBG)
@@ -99,6 +100,8 @@ static size_t dynarec_host_page_size(void)
   SYSTEM_INFO sys_info;
   GetSystemInfo(&sys_info);
   size_t page_size = (size_t) sys_info.dwPageSize;
+#elif defined(HAVE_LIBNX)
+  size_t page_size = 4096u;
 #else
   long result = sysconf(_SC_PAGESIZE);
   size_t page_size = result > 0 ? (size_t) result : 0;
@@ -8756,12 +8759,36 @@ void ns64_release_jit(void)
     sw2_n64_reserved = false;
   }
 }
+#elif defined(HAVE_LIBNX)
+static bool sw1_n64_reserved;
+
+int ns64_prepare_jit(void)
+{
+  if (sw1_n64_reserved)
+    return 1;
+  if (R_FAILED(jitCreate(&sw1_n64_jit, 1 << TARGET_SIZE_2)))
+    return 0;
+  if (R_FAILED(jitTransitionToExecutable(&sw1_n64_jit)) ||
+      !jitGetRwAddr(&sw1_n64_jit) || !jitGetRxAddr(&sw1_n64_jit)) {
+    jitClose(&sw1_n64_jit);
+    return 0;
+  }
+  sw1_n64_reserved = true;
+  sw1_n64_jit_ready = 1;
+  return 1;
+}
+
+void ns64_release_jit(void)
+{
+  sw1_n64_jit_ready = 0;
+  if (sw1_n64_reserved) {
+    jitClose(&sw1_n64_jit);
+    sw1_n64_reserved = false;
+  }
+}
 #endif
 
 /**** Recompiler ****/
-#if defined(HAVE_LIBNX) && !defined(__SWITCH2__)
-ALIGN(4096, char jit_memory[33554432]) __attribute__((section(".text")));
-#endif
 void new_dynarec_init(void)
 {
   DebugMessage(M64MSG_INFO, "Init new dynarec");
@@ -8792,8 +8819,9 @@ void new_dynarec_init(void)
   base_addr_rx = jitGetRxAddr(&sw2_n64_jit);
   sw2_n64_jit_ready = 1;
 #elif defined(HAVE_LIBNX)
-  base_addr = mmap((u_char *)jit_memory, 1<<TARGET_SIZE_2, 0,0,0,0);
-  base_addr_rx = (void*)jit_memory;
+  if (!ns64_prepare_jit()) abort();
+  base_addr = jitGetRwAddr(&sw1_n64_jit);
+  base_addr_rx = jitGetRxAddr(&sw1_n64_jit);
 #else
   #include <unistd.h>
   #include <sys/types.h>
@@ -8907,7 +8935,7 @@ void new_dynarec_cleanup(void)
 #if !defined(RECOMP_DBG)
   #if defined(WIN32)
     VirtualFree(base_addr, 0, MEM_RELEASE);
-  #elif defined(__SWITCH2__)
+  #elif defined(__SWITCH2__) || defined(HAVE_LIBNX)
     ns64_release_jit();
   #elif NEW_DYNAREC == NEW_DYNAREC_ARM64 && CACHE_ADDR!=FIXED_CACHE_ADDR
     if (munmap (base_addr_rx, 1<<TARGET_SIZE_2) < 0) {DebugMessage(M64MSG_ERROR, "munmap() failed");}

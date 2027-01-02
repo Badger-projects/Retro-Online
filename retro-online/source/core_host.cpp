@@ -6,8 +6,9 @@
 
 #include "fs_utils.h"
 #include "n64_gl.h"
+#include "settings.h"
 
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
 // ARM64 recompiler arena helpers exported by the patched Mupen64Plus-Next core
 // (defined in new_dynarec.c when built for Switch 2 with kaiHEN JIT support).
 extern "C" int ns64_prepare_jit(void);
@@ -57,7 +58,7 @@ DECL_CORE_API(vb_retro)
 DECL_CORE_API(gw_retro)
 DECL_CORE_API(pmini_retro)
 DECL_CORE_API(sat_retro)
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
 DECL_CORE_API(n64_retro)
 #endif
 #undef DECL_CORE_API
@@ -125,7 +126,7 @@ const RetroApi kCoreApis[CORE_COUNT] = {
      vb_retro_set_controller_port_device, vb_retro_init, vb_retro_deinit, vb_retro_reset, vb_retro_run,
      vb_retro_get_system_av_info, vb_retro_load_game, vb_retro_unload_game, vb_retro_serialize_size,
      vb_retro_serialize, vb_retro_unserialize, vb_retro_get_memory_data, vb_retro_get_memory_size},
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     // CORE_N64 (Mupen64Plus-Next + GLideN64; entry points renamed to n64_retro_*)
     {n64_retro_set_environment, n64_retro_set_video_refresh, n64_retro_set_audio_sample,
      n64_retro_set_audio_sample_batch, n64_retro_set_input_poll, n64_retro_set_input_state,
@@ -398,13 +399,28 @@ bool CoreBridge::env(unsigned cmd, void* data) {
             }
             return true;
         }
+        case RETRO_ENVIRONMENT_SET_MEMORY_MAPS: {
+            // Keep our own copy of the descriptor array: the core may hand us
+            // a stack buffer, while the pointers inside still refer to its
+            // memory. RetroAchievements maps achievement addresses through it.
+            const auto* mmap = static_cast<const retro_memory_map*>(data);
+            h->memoryDescriptors_.clear();
+            h->memoryMapValid_ = false;
+            if (mmap && mmap->descriptors && mmap->num_descriptors > 0) {
+                h->memoryDescriptors_.assign(mmap->descriptors, mmap->descriptors + mmap->num_descriptors);
+                h->memoryMap_.descriptors = h->memoryDescriptors_.data();
+                h->memoryMap_.num_descriptors = static_cast<unsigned>(h->memoryDescriptors_.size());
+                h->memoryMapValid_ = true;
+                fsx::log_msg("core env: SET_MEMORY_MAPS %u descriptores", h->memoryMap_.num_descriptors);
+            }
+            return true;
+        }
         case RETRO_ENVIRONMENT_SET_PERFORMANCE_LEVEL:
         case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY:
         case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK:
         case RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS:
         case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
-        case RETRO_ENVIRONMENT_SET_MEMORY_MAPS:
             return true;
         default: {
             // Log unknown/unsupported environment calls once per command.
@@ -480,7 +496,7 @@ void CoreBridge::inputPoll() {}
 
 int16_t CoreBridge::inputState(unsigned port, unsigned device, unsigned index, unsigned id) {
     CoreHost* h = host;
-    if (!h || port >= 4) return 0;
+    if (!h || port >= CoreHost::kMaxPorts) return 0;
     if (device == RETRO_DEVICE_ANALOG) {
         if (index < 2 && id < 2) return h->axes_[port][index * 2 + id];
         return 0;
@@ -496,13 +512,13 @@ CoreHost::CoreHost() {}
 CoreHost::~CoreHost() { unload(); }
 
 void CoreHost::setButton(int port, unsigned id, bool down) {
-    if (port < 0 || port >= 4 || id >= 32) return;
+    if (port < 0 || port >= kMaxPorts || id >= 32) return;
     if (down) buttons_[port] |= (1u << id);
     else buttons_[port] &= ~(1u << id);
 }
 
 void CoreHost::setAxis(int port, unsigned index, unsigned id, int value) {
-    if (port < 0 || port >= 4 || index >= 2 || id >= 2) return;
+    if (port < 0 || port >= kMaxPorts || index >= 2 || id >= 2) return;
     if (value < -32768) value = -32768;
     if (value > 32767) value = 32767;
     axes_[port][index * 2 + id] = static_cast<int16_t>(value);
@@ -536,6 +552,9 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
     hwRender_ = retro_hw_render_callback{};
     hwRenderSet_ = false;
     hwFramePending_ = false;
+    memoryDescriptors_.clear();
+    memoryMap_ = retro_memory_map{};
+    memoryMapValid_ = false;
     n64GlAcquired_ = false;
     readbackWarned_ = false;
     if (n64) {
@@ -549,7 +568,7 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
     linkConnected_ = false;
     lastLog_.clear();
 
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (n64) {
         if (!N64Gl::instance().acquire(640, 480)) {
             error = "No se pudo crear el contexto GLES3 para Nintendo 64";
@@ -590,8 +609,7 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
     if (n64) {
         // Mupen64Plus-Next expects the controller ports to be configured
         // between retro_init() and retro_load_game().
-        api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
-        api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+        for (unsigned p = 0; p < 4; ++p) api.set_controller_port_device(p, RETRO_DEVICE_JOYPAD);
     }
     fsx::log_msg("core: paso 4 - retro_load_game() (%u bytes, datos=%p)", (unsigned)rom.size(),
                  (const void*)rom.data());
@@ -599,7 +617,7 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
         error = std::string("El nucleo ") + coreKindName(coreKind_) + " no pudo cargar la ROM";
         fsx::log_msg("core: retro_load_game FALLO (%s)", lastLog_.c_str());
         api.deinit();
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
         if (n64) {
             if (n64GlAcquired_) {
                 N64Gl::instance().release();
@@ -613,7 +631,7 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
     }
     fsx::log_msg("core: paso 5 - retro_load_game() hecho");
 
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (n64) {
         if (!hwRenderSet_) {
             error = "El nucleo de Nintendo 64 no solicito render GLES3";
@@ -635,8 +653,45 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
     struct retro_system_av_info av;
     memset(&av, 0, sizeof(av));
     api.get_system_av_info(&av);
-    api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
-    api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+    // Controller layout per console: four-player adapters are enabled
+    // automatically when three or four pads are connected.
+    const unsigned kSubJoypad = RETRO_DEVICE_JOYPAD | (1u << 8);
+    const unsigned kSnesMultitap = RETRO_DEVICE_JOYPAD | (1u << 8);
+    const unsigned kMdTeamplayer6B = RETRO_DEVICE_JOYPAD | (6u << 8);
+    const unsigned kMsMasterTap = RETRO_DEVICE_JOYPAD | (7u << 8);
+    const bool fourPads = playerCount_ >= 3;
+    if (coreKind_ == CORE_FCEUMM) {
+        // Four Score (standard NES) or Famicom 4-player adapter.
+        api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+        api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+        api.set_controller_port_device(2, kSubJoypad);
+        api.set_controller_port_device(3, kSubJoypad);
+        fsx::log_msg("core: NES con soporte de 4 jugadores (Four Score)");
+    } else if (coreKind_ == CORE_SNES9X) {
+        // Multitap on the first SNES port: libretro ports 0..3 are its four
+        // slots and libretro port 4 is the console's second controller port.
+        api.set_controller_port_device(0, kSnesMultitap);
+        api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+        fsx::log_msg("core: SNES con Multitap (4 jugadores)");
+    } else if (coreKind_ == CORE_GENESIS) {
+        if (consoleId_ == CON_SMS && fourPads) {
+            api.set_controller_port_device(0, kMsMasterTap);
+            api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+            fsx::log_msg("core: Master System con Master Tap (4 jugadores)");
+        } else if (consoleId_ != CON_SMS && consoleId_ != CON_GG && fourPads) {
+            api.set_controller_port_device(0, kMdTeamplayer6B);
+            api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+            fsx::log_msg("core: Mega Drive con Teamplayer (4 jugadores)");
+        } else {
+            api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+            api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+        }
+    } else if (n64) {
+        for (unsigned p = 0; p < 4; ++p) api.set_controller_port_device(p, RETRO_DEVICE_JOYPAD);
+    } else {
+        api.set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+        api.set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
+    }
     if (av.timing.fps > 0.0) fps_ = av.timing.fps;
     if (av.timing.sample_rate > 0.0) sampleRate_ = av.timing.sample_rate;
     if (av.geometry.base_width > 0) frameW_ = static_cast<int>(av.geometry.base_width);
@@ -646,7 +701,7 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
         if (!(sampleRate_ >= 8000.0 && sampleRate_ <= 192000.0)) sampleRate_ = 44100.0;
     }
     framePitch_ = frameW_ * 4;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (n64) N64Gl::instance().restore();
 #endif
 
@@ -661,7 +716,7 @@ bool CoreHost::load(const std::vector<uint8_t>& rom, const std::string& romPath,
 
 void CoreHost::unload() {
     const bool n64 = coreKind_ == CORE_N64;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (n64 && n64GlAcquired_) N64Gl::instance().makeCurrent();
 #endif
     if (loaded_) {
@@ -670,7 +725,7 @@ void CoreHost::unload() {
     }
     if (CoreBridge::host == this) {
         kCoreApis[coreKind_].deinit();
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
         if (n64 && n64GlAcquired_) {
             if (hwRender_.context_destroy) hwRender_.context_destroy();
             ns64_release_jit();
@@ -690,7 +745,7 @@ void CoreHost::unload() {
 
 void CoreHost::reset() {
     if (!loaded_) return;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (coreKind_ == CORE_N64) {
         N64Gl::instance().makeCurrent();
         N64Gl::instance().bindFramebuffer();
@@ -704,7 +759,7 @@ void CoreHost::reset() {
 
 void CoreHost::runFrame() {
     if (!loaded_) return;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (coreKind_ == CORE_N64) {
         N64Gl& gl = N64Gl::instance();
         gl.makeCurrent();
@@ -733,7 +788,7 @@ void CoreHost::runFrame() {
 
 size_t CoreHost::stateSize() {
     if (!loaded_) return 0;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (coreKind_ == CORE_N64) {
         N64Gl::instance().makeCurrent();
         N64Gl::instance().bindFramebuffer();
@@ -747,7 +802,7 @@ size_t CoreHost::stateSize() {
 
 bool CoreHost::serialize(std::vector<uint8_t>& out) {
     if (!loaded_) return false;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (coreKind_ == CORE_N64) {
         N64Gl::instance().makeCurrent();
         N64Gl::instance().bindFramebuffer();
@@ -778,7 +833,7 @@ bool CoreHost::serialize(std::vector<uint8_t>& out) {
 
 bool CoreHost::unserialize(const uint8_t* data, size_t size) {
     if (!loaded_ || !data || size == 0) return false;
-#if defined(__SWITCH__) && !defined(RETRO_NO_N64)
+#if defined(__SWITCH__)
     if (coreKind_ == CORE_N64) {
         N64Gl::instance().makeCurrent();
         N64Gl::instance().bindFramebuffer();
@@ -806,4 +861,18 @@ uint8_t* CoreHost::rtc(size_t& size) {
     void* p = api.get_memory_data(RETRO_MEMORY_RTC);
     size = api.get_memory_size(RETRO_MEMORY_RTC);
     return p ? static_cast<uint8_t*>(p) : nullptr;
+}
+
+void* CoreHost::getMemoryData(unsigned id) const {
+    if (!loaded_) return nullptr;
+    const RetroApi& api = kCoreApis[coreKind_];
+    if (!api.get_memory_data) return nullptr;
+    return api.get_memory_data(id);
+}
+
+size_t CoreHost::getMemorySize(unsigned id) const {
+    if (!loaded_) return 0;
+    const RetroApi& api = kCoreApis[coreKind_];
+    if (!api.get_memory_size) return 0;
+    return api.get_memory_size(id);
 }

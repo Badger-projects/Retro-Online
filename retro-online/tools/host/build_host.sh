@@ -10,7 +10,7 @@ TC=/ucrt64
 export PATH="$TC/bin:$PATH"
 CXX="$TC/bin/g++.exe"
 CC="$TC/bin/gcc.exe"
-INC="-I$ROOT/source -I$GAMB/libgambatte/libretro-common/include -I$TC/include/SDL2"
+INC="-I$ROOT/source -I$GAMB/libgambatte/libretro-common/include -I$ROOT/third_party/rcheevos/include -I$ROOT/third_party/rcheevos/src -I$TC/include/SDL2"
 COREINC="-I$GAMB/libgambatte/src -I$GAMB/libgambatte/include -I$GAMB/common -I$GAMB/libgambatte/libretro -I$GAMB/libgambatte/libretro-common/include"
 DEFS="-D__LIBRETRO__ -DHAVE_NETWORK=1 -D_GNU_SOURCE -DHAVE_STDINT_H -DHAVE_INTTYPES_H -DCC_RESAMPLER_NO_HIGHPASS -DVIDEO_RGB565"
 CXXF="-std=gnu++17 -O2 $DEFS $INC"
@@ -197,14 +197,25 @@ rm -f "$OUT/libyabause_core.a"
   (cd "$YBOUT" && ls *.o | xargs "$TC/bin/ar.exe" rcs "$OUT/libyabause_core.a")
 )
 
-echo "== App (host) =="
-for f in "$ROOT"/source/*.cpp; do
-  b="$(basename "$f")"
-  [ "$b" = "main.cpp" ] && continue
-  "$CXX" -c "$f" -o "$OUT/app/${b%.cpp}.o" $CXXF -DRETRO_HOST_TEST -Wall -Wno-unused-parameter -Wno-unused-variable
+echo "== rcheevos (host, RetroAchievements) =="
+RC="$ROOT/third_party/rcheevos"
+RCOUT="$OUT/rcheevos"
+mkdir -p "$RCOUT"
+RC_DEFS="-DNDEBUG -D_GNU_SOURCE -DHAVE_STDINT_H -DRC_NO_THREADS -DRC_HASH_NO_DISC -DRC_HASH_NO_ENCRYPTED -DRC_HASH_NO_ZIP"
+RC_INC="-I$RC/include -I$RC/src -I$GAMB/libgambatte/libretro-common/include"
+RC_CF="-std=gnu11 -O2 $RC_DEFS $RC_INC -w"
+RC_SRCS="src/rc_client.c src/rc_compat.c src/rc_libretro.c src/rc_util.c src/rc_version.c \
+  src/rapi/rc_api_common.c src/rapi/rc_api_editor.c src/rapi/rc_api_info.c src/rapi/rc_api_runtime.c src/rapi/rc_api_user.c \
+  src/rcheevos/alloc.c src/rcheevos/condition.c src/rcheevos/condset.c src/rcheevos/consoleinfo.c src/rcheevos/format.c \
+  src/rcheevos/lboard.c src/rcheevos/memref.c src/rcheevos/operand.c src/rcheevos/rc_validate.c src/rcheevos/richpresence.c \
+  src/rcheevos/runtime.c src/rcheevos/runtime_progress.c src/rcheevos/trigger.c src/rcheevos/value.c \
+  src/rhash/hash.c src/rhash/hash_rom.c src/rhash/md5.c"
+for f in $RC_SRCS; do
+  o="$RCOUT/$(echo "$f" | tr / _).o"
+  [ -f "$o" ] || "$CC" -c "$RC/$f" -o "$o" $RC_CF
 done
-"$CXX" -c "$ROOT/host/host_main.cpp" -o "$OUT/app/host_main.o" $CXXF -DRETRO_HOST_TEST -Wall
-"$CXX" -c "$ROOT/host/host_autopilot.cpp" -o "$OUT/app/host_autopilot.o" $CXXF -DRETRO_HOST_TEST -Wall
+rm -f "$OUT/librcheevos_host.a"
+(cd "$RCOUT" && ls *.o | xargs "$TC/bin/ar.exe" rcs "$OUT/librcheevos_host.a")
 
 echo "== MTP responder (host: portable core + loopback USB transport) =="
 # mtp_core.c / mtp_objects.c are the portable MTP protocol + object table
@@ -216,12 +227,21 @@ for f in mtp_core mtp_objects mtp_usb_switch; do
 done
 "$CXX" -c "$ROOT/host/mtp_usb_loopback.cpp" -o "$OUT/app/mtp_usb_loopback.o" $CXXF -Wall
 
+echo "== App (host) =="
+for f in "$ROOT"/source/*.cpp; do
+  b="$(basename "$f")"
+  [ "$b" = "main.cpp" ] && continue
+  "$CXX" -c "$f" -o "$OUT/app/${b%.cpp}.o" $CXXF -DRETRO_HOST_TEST -Wall -Wno-unused-parameter -Wno-unused-variable
+done
+"$CXX" -c "$ROOT/host/host_main.cpp" -o "$OUT/app/host_main.o" $CXXF -DRETRO_HOST_TEST -Wall
+"$CXX" -c "$ROOT/host/host_autopilot.cpp" -o "$OUT/app/host_autopilot.o" $CXXF -DRETRO_HOST_TEST -Wall
+
 echo "== Link =="
 "$CXX" -o "$OUT/retro-online-host.exe" "$OUT"/app/*.o "$OUT"/core/*.o "$OUT/libfceumm_core.a" \
   "$OUT/libsnes9x_core.a" "$OUT/mgba-host-build/mgba_libretro.a" \
   "$OUT/libgenesis_core.a" "$OUT/libbeetle_vb_core.a" \
-  "$OUT/libgw_core.a" "$OUT/libpokemini_core.a" "$OUT/libyabause_core.a" \
-  -L"$TC/lib" -lSDL2 -lSDL2_ttf -lSDL2_image -lws2_32 -lshlwapi -lole32 -luuid -lwinmm -lm -static-libgcc -static-libstdc++
+  "$OUT/libgw_core.a" "$OUT/libpokemini_core.a" "$OUT/libyabause_core.a" "$OUT/librcheevos_host.a" \
+  -L"$TC/lib" -lSDL2 -lSDL2_ttf -lSDL2_image -lws2_32 -lwinhttp -lshlwapi -lole32 -luuid -lwinmm -lm -static-libgcc -static-libstdc++
 cp "$TC/bin/SDL2.dll" "$TC/bin/SDL2_ttf.dll" "$TC/bin/SDL2_image.dll" "$OUT/"
 echo "Built $OUT/retro-online-host.exe"
 

@@ -4,6 +4,7 @@
 
 #include <cstdio>
 #include <exception>
+#include <string>
 #include <typeinfo>
 #include <unistd.h>
 
@@ -38,8 +39,7 @@ extern "C" void __wrap_abort(void) {
 #endif
 
 int main(int argc, char* argv[]) {
-    (void)argc;
-    (void)argv;
+    const std::string selfPath = argc > 0 && argv[0] ? argv[0] : "";
 
 #ifdef __SWITCH__
     std::set_terminate(fatalTerminate);
@@ -51,7 +51,17 @@ int main(int argc, char* argv[]) {
     if (romfsInit() != 0) {
         fsx::log_msg("main: romfsInit failed");
     }
-    // BSD sockets for Gambatte's network Game Link (server/client).
+    // Network manager (RetroAchievements HTTPS) + BSD sockets for Gambatte's
+    // network Game Link and netplay. nifm is optional: FTP/netplay already work
+    // with sockets alone, so a nifm failure is only logged.
+    bool nifmReady = false;
+    const Result nifmRc = nifmInitialize(NifmServiceType_User);
+    if (R_SUCCEEDED(nifmRc)) {
+        nifmReady = true;
+        fsx::log_msg("main: nifmInitialize OK");
+    } else {
+        fsx::log_msg("main: AVISO: nifmInitialize fallo (0x%08X)", static_cast<unsigned>(nifmRc));
+    }
     if (R_SUCCEEDED(socketInitializeDefault())) {
         fsx::log_msg("main: socketInitializeDefault OK");
     } else {
@@ -99,13 +109,14 @@ int main(int argc, char* argv[]) {
     int rc = 0;
     {
         App app;
-        rc = app.run(win, ren);
+        rc = app.run(win, ren, selfPath);
     }
 
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
     socketExit();
+    if (nifmReady) nifmExit();
     romfsExit();
     return rc;
 }
