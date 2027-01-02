@@ -15,6 +15,7 @@
 - New System setting **Evitar suspensión con MTP** (enabled by default): while the MTP server is connected to a PC the console automatic sleep is disabled and user activity is reported periodically; the previous auto-sleep state is restored on disconnect, when the option is turned off or when the app exits.
 - Restored the **Mostrar FPS / Show FPS** toggle in Settings → Display (the `show_fps` setting existed in the config but was not exposed in the menu).
 - Practical library cache for the whole ROM collection through the separate **ACH Sync** companion app: it scans a local ROM folder, computes rcheevos-compatible hashes for GB/GBC/NES/SNES/GBA/MD/SMS/GG/VB/N64/Pokémon Mini, resolves every recognized game through the Connect API and fills `ra_cache` incrementally, with throttling/backoff, unmatched-hash memory, a Tkinter GUI with Spanish/English (ES/EN) interface, ROMs read from the Switch SD over MTP by default (or local folder) and an MTP helper that only uploads new/changed files using a hash manifest and mirrors ROMs incrementally for local hashing.
+- README/FAQ and release notes document the fully offline workflow (no 90DNS needed): use ACH Sync to fill the achievement cache over USB MTP and upload offline unlocks later, with links to the Spanish/English ACH Sync guides (`ach-sync/GUIA.md`, `ach-sync/GUIDE.md`).
 
 ## v1.0.1
 
