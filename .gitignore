@@ -9,9 +9,6 @@ retro-online/host/build/
 retro-online/tools/__pycache__/
 retro-online/tools/.thumb_cache/
 retro-online/tools/covers_report.txt
-ach-sync/__pycache__/
-ach-sync/build/
-ach-sync/dist/
 
 # Third-party cores: keep sources, ignore compiled libraries and build trees
 retro-online/third_party/*/build/

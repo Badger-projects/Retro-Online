@@ -10,7 +10,7 @@
 
 Current version: **1.1.0**.
 
-> **Offline console or no 90DNS?** RetroAchievements does not require internet access on the Switch. Use the separate **ACH Sync** PC companion (its own release, source in `ach-sync/`) to prepare the achievement cache over USB MTP and upload offline unlocks later. See [Offline RetroAchievements without 90DNS](#offline-retroachievements-without-90dns) and the ACH Sync guides: [English](ach-sync/GUIDE.md) · [Español](ach-sync/GUIA.md).
+> **Offline console or no 90DNS?** RetroAchievements does not require internet access on the Switch. Use the separate **[ACH Sync](https://github.com/Badger-projects/ACH-Sync)** PC companion (separate repository and release) to prepare the achievement cache over USB MTP and upload offline unlocks later. See [Offline RetroAchievements without 90DNS](#offline-retroachievements-without-90dns) and the ACH Sync guides: [English](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIDE.md) · [Español](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIA.md).
 
 ## Supported systems
 
@@ -72,9 +72,9 @@ Both **Switch 2** and **Switch 1** builds include every system above. On Switch 
 ### RetroAchievements
 - Built on **rcheevos 12.5** (`rc_client`), with achievement checks running every emulated frame and unlocks uploaded to RetroAchievements.
 - **Setup**: RetroAchievements' Connect API (used by rcheevos and this app) needs the **Connect API token** returned by a login with your username and password, not the Web API key shown on [retroachievements.org/settings](https://retroachievements.org/settings). The PC helper creates it without storing your password:
-  The easiest way is the separate **ACH Sync** companion release (its own release, source in `ach-sync/`): press **RA account...** in the app or run
+  The easiest way is the separate **ACH Sync** companion project ([Badger-projects/ACH-Sync](https://github.com/Badger-projects/ACH-Sync)): press **RA account...** in the app or, from an ACH Sync checkout, run
   ```text
-  python ach-sync/ach_sync.py login --dir <carpeta_ra_cache>
+  python ach_sync.py login --dir <ra_cache_dir>
   ```
   It asks for your username/password (password hidden), calls `login2` once and writes `ra_account.txt` next to `ra_cache`. Then import that file on the console. You can also enter the username and token in Settings → RetroAchievements and enable it. No password is stored on the console.
 - **Account file (no typing)**: copy `ra_account.txt` into `sdmc:/switch/retro-online/` or the SD root (`sdmc:/ra_account.txt`), for example:
@@ -91,7 +91,7 @@ Both **Switch 2** and **Switch 1** builds include every system above. On Switch 
 - **Achievement popup and gallery capture**: unlocks appear as a minimal square card in the top-right corner (Steam/PC style) with the label, achievement title and points. With **Screenshot on unlock** enabled (default), the capture tile shows a thumbnail of the game frame at unlock with a small star badge, and the 1280x720 capture is saved to the Switch Album (`Nintendo/Album`). If the album service is unavailable on the running environment, captures fall back to PNG files in `sdmc:/switch/retro-online/screenshots/`. Disable the setting to keep the plain star tile and skip captures.
 - **Local reset per game**: in the achievement list press `Y` → **Reset achievements** to clear local unlocks, local progress and pending award requests for that game and write an empty cached session, so it can be replayed/tested offline. Your RetroAchievements account is not modified; to re-earn achievements on your account, reset that game's progress on the RetroAchievements website first. The ACH Sync companion has the same operation in its GUI/CLI (`reset`).
 - **Offline cache and sync**: after a successful online login/game load, the account login, game achievement sets, last session unlocks and local progress are cached under `sdmc:/switch/retro-online/ra_cache/`. Without internet the app logs in and loads the game from that cache, shows the achievements already unlocked on the account or locally, and marks the status as **Offline**. Unlocks earned offline are saved locally (`unlocks_<hash>.txt` + pending award requests in `pending.txt`); when the network returns, pending unlocks are retried and uploaded automatically, including after restarting the app. A game needs one online load first to populate its cache, or the ACH Sync companion can fill it without giving the console internet access:
-  - The separate **ACH Sync** companion application (its own GitHub release; source in `ach-sync/`) fills the cache for the whole ROM library without giving the console internet access, uploads offline unlocks, refreshes the cache and can pull/push `ra_cache` over MTP on Windows (reading the ROMs directly from the console SD over MTP by default) or work on a mounted SD card on Linux. It also handles single-game seed/reset/status, has a Spanish/English interface and the one-time Connect API token login. See `ach-sync/GUIA.md` (Spanish guide with screenshots), `ach-sync/GUIDE.md` (English guide with screenshots), `ach-sync/README.md` and the ACH Sync release notes.
+  - The separate **ACH Sync** companion application ([Badger-projects/ACH-Sync](https://github.com/Badger-projects/ACH-Sync), its own repository and release) fills the cache for the whole ROM library without giving the console internet access, uploads offline unlocks, refreshes the cache and can pull/push `ra_cache` over MTP on Windows (reading the ROMs directly from the console SD over MTP by default) or work on a mounted SD card on Linux. It also handles single-game seed/reset/status, has a Spanish/English interface and the one-time Connect API token login. See the [English guide](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIDE.md), [Spanish guide](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIA.md) and [ACH Sync README](https://github.com/Badger-projects/ACH-Sync/blob/main/README.md).
   For a console kept fully offline, setting `host=http://127.0.0.1` under `[retroachievements]` makes the API attempts fail immediately and fall back to the cache without waiting for a network timeout.
 - Network requests use the console's native TLS stack (system certificate store) on Switch and WinHTTP in the desktop harness.
 
@@ -100,13 +100,13 @@ Both **Switch 2** and **Switch 1** builds include every system above. On Switch 
 Retro Online can show and unlock achievements entirely from its local cache. **No DNS changes (such as 90DNS) and no internet connection on the console are required**; only the PC needs internet access. This workflow is intended for users who cannot configure 90DNS or prefer to keep their console completely offline.
 
 1. Install Retro Online and copy your ROMs as usual. On the console, turn on **Settings → System → MTP server** when connecting to a PC (while MTP is connected, automatic sleep is disabled by default).
-2. On the PC, download the separate [**ACH Sync v1.0.0**](https://github.com/Badger-projects/Retro-Online/releases/tag/ach-sync-v1.0.0) release (Windows uses USB MTP; Linux works with a mounted SD card; source in `ach-sync/`). Its guides are [English](ach-sync/GUIDE.md) and [Español](ach-sync/GUIA.md).
+2. On the PC, download [**ACH Sync v1.0.0**](https://github.com/Badger-projects/ACH-Sync/releases/tag/v1.0.0) from its own repository (Windows uses USB MTP; Linux works with a mounted SD card). Its guides are [English](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIDE.md) and [Español](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIA.md).
 3. Connect the Switch by USB and open **Retro Online** with the MTP server on. For the first account setup you can also close Retro Online and use the hbmenu MTP app. Start ACH Sync, press **Set up Switch account** and enter your RetroAchievements username and password (or an existing Connect API token) once. The password is never stored; `ra_account.txt` is copied to the console and, when Retro Online is closed, `config.ini` is updated automatically. If Retro Online is open, press **Settings → RetroAchievements → Import from ra_account.txt** once on the console.
 4. In ACH Sync leave **ROMs on the Switch (MTP)** and **Switch cache over MTP** selected (the defaults on Windows) and press **Prepare library achievements**. ACH Sync reads the supported ROMs from the console SD card over MTP, computes their hashes, downloads the login, achievement sets and sessions on the PC and copies `ra_cache` to the console. Keep Retro Online open during this step so ACH Sync can write the cache.
 5. Play offline. Unlocked achievements are shown in game and saved locally (`unlocks_<hash>.txt` and `pending.txt`). Next time you connect to the PC, open Retro Online with MTP on and press **Sync unlocks** in ACH Sync: it uploads only games with pending unlocks, refreshes their sessions and updates the console cache. Cached games with nothing pending are skipped.
 6. For a permanently offline console, setting `host=http://127.0.0.1` under `[retroachievements]` in `sdmc:/switch/retro-online/config.ini` makes network attempts fail immediately and fall back to the cache instead of waiting for a timeout.
 
-The [ACH Sync release](https://github.com/Badger-projects/Retro-Online/releases/tag/ach-sync-v1.0.0) and the guides above cover the full workflow, screenshots, local/Linux mode and troubleshooting.
+The [ACH Sync project](https://github.com/Badger-projects/ACH-Sync) and the guides above cover the full workflow, screenshots, local/Linux mode and troubleshooting.
 
 ### Multiplayer and link
 
@@ -186,7 +186,7 @@ Up/down selects **Continue**, **Load suspend point**, **Create suspend point**, 
 3. Copy your ROMs to `roms/<system>/` (see the system table and the [FAQ](FAQ.md)).
 4. For GameCube, install Dolphin NX in `switch/dolphin/` (`dolphin-nx2.nro` on Switch 2, `dolphin.nro` on Switch 1) and copy your discs to `roms/gc/`.
 5. Launch **Retro Online** from hbmenu. Switch 2 requires kaiHEN; Switch 1 requires Atmosphere with hbmenu.
-6. Optional: to use RetroAchievements on a console kept offline (without 90DNS or internet), download the separate **ACH Sync** release (`ach-sync-v1.0.0`) on the PC; see [Offline RetroAchievements without 90DNS](#offline-retroachievements-without-90dns) and the [ACH Sync guides](ach-sync/GUIDE.md) ([Español](ach-sync/GUIA.md)).
+6. Optional: to use RetroAchievements on a console kept offline (without 90DNS or internet), download the separate **ACH Sync** release from https://github.com/Badger-projects/ACH-Sync/releases on the PC; see [Offline RetroAchievements without 90DNS](#offline-retroachievements-without-90dns) and the [ACH Sync guides](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIDE.md) ([Español](https://github.com/Badger-projects/ACH-Sync/blob/main/GUIA.md)).
 
 The app does not include ROMs, BIOS files or covers.
 
@@ -231,7 +231,7 @@ The NRO icon is generated with `tools/make-icon.ps1`; covers with `tools/scrape-
 | `retro-online/romfs/` | Translations (`lang/strings.json`), fonts and credit notices embedded in the NRO |
 | `retro-online/tools/` | Build, deploy, icon and cover scraper scripts |
 | `retro-online/host/` | Desktop test harness |
-| `ach-sync/` | Separate ACH Sync companion application (Tkinter GUI/CLI + MTP helper) |
+| [ACH Sync](https://github.com/Badger-projects/ACH-Sync) (separate repository) | Offline RetroAchievements PC companion: Tkinter GUI/CLI + MTP helper |
 | `release/` | Local release artifacts and GitHub release checklists (ignored by git) |
 | `docs/` | Architecture and screenshots |
 | `FAQ.md` | ROM setup, covers, saves, netplay and troubleshooting |
